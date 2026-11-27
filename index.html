@@ -1,0 +1,158 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no" />
+    <meta name="theme-color" content="#07080d" />
+    <meta name="description" content="VOLT PONG – a competitive neon Pong. Beat the bot, challenge a friend and climb the leaderboard. Runs in any browser." />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <link rel="icon" href="./favicon.svg" type="image/svg+xml" />
+    <link rel="manifest" href="./manifest.webmanifest" />
+    <title>VOLT PONG</title>
+  </head>
+  <body>
+    <div id="app">
+      <header id="hud" hidden>
+        <button id="btn-pause" class="icon-btn" type="button" aria-label="Pause game">
+          <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><rect x="6" y="5" width="4" height="14" rx="1.5" fill="currentColor"/><rect x="14" y="5" width="4" height="14" rx="1.5" fill="currentColor"/></svg>
+        </button>
+        <div class="hud-score p1">
+          <span class="hud-name" id="hud-name-0">YOU</span>
+          <output id="hud-score-0" aria-live="polite">0</output>
+        </div>
+        <div class="hud-center">
+          <span class="hud-label">RALLY</span>
+          <output id="hud-rally">0</output>
+        </div>
+        <div class="hud-score p2">
+          <output id="hud-score-1" aria-live="polite">0</output>
+          <span class="hud-name" id="hud-name-1">BOT</span>
+        </div>
+        <div id="speed-meter" aria-hidden="true"><i id="speed-fill"></i></div>
+      </header>
+
+      <div id="stage">
+        <canvas id="game" aria-label="Pong playfield" role="img"></canvas>
+        <div id="countdown" aria-live="assertive"></div>
+      </div>
+
+      <section class="screen active" id="screen-menu" aria-labelledby="logo">
+        <div class="panel menu-panel">
+          <h1 class="logo" id="logo"><span class="logo-main">VOLT</span><span class="logo-sub">PONG</span></h1>
+          <p class="tagline">Fast. Competitive. Pure signal.</p>
+          <nav class="stack" aria-label="Main menu">
+            <button class="btn primary big" data-action="goto" data-target="difficulty" type="button">
+              <span>Play vs Bot</span><em class="tag">Ranked</em>
+            </button>
+            <button class="btn" data-action="goto" data-target="local" type="button">2 Players <span class="hint">same device</span></button>
+            <div class="row">
+              <button class="btn" data-action="goto" data-target="leaderboard" type="button">Leaderboard</button>
+              <button class="btn" data-action="goto" data-target="howto" type="button">How to play</button>
+            </div>
+            <button class="btn ghost" data-action="goto" data-target="settings" type="button">Settings</button>
+          </nav>
+          <p class="foot" id="menu-best"></p>
+        </div>
+      </section>
+
+      <section class="screen" id="screen-difficulty" aria-labelledby="t-diff">
+        <div class="panel wide">
+          <button class="back" data-action="goto" data-target="menu" type="button">← Back</button>
+          <h2 id="t-diff">Choose your opponent</h2>
+          <p class="sub">First to 7 wins. Harder bots multiply your score.</p>
+          <div class="cards" id="difficulty-cards"></div>
+        </div>
+      </section>
+
+      <section class="screen" id="screen-local" aria-labelledby="t-local">
+        <div class="panel">
+          <button class="back" data-action="goto" data-target="menu" type="button">← Back</button>
+          <h2 id="t-local">2 Players</h2>
+          <p class="sub">Player 1 uses <kbd>W</kbd> <kbd>S</kbd> · Player 2 uses <kbd>↑</kbd> <kbd>↓</kbd>. On touch, each player drags on their own half.</p>
+          <div class="field">
+            <span class="field-label">Points to win</span>
+            <div class="seg" id="seg-points" role="group" aria-label="Points to win"></div>
+          </div>
+          <button class="btn primary big" data-action="start-local" type="button">Start match</button>
+        </div>
+      </section>
+
+      <section class="screen" id="screen-leaderboard" aria-labelledby="t-lb">
+        <div class="panel wide">
+          <button class="back" data-action="goto" data-target="menu" type="button">← Back</button>
+          <h2 id="t-lb">Leaderboard</h2>
+          <div class="seg scroll" id="lb-filter" role="group" aria-label="Filter by difficulty"></div>
+          <ol class="lb" id="lb-list"></ol>
+        </div>
+      </section>
+
+      <section class="screen" id="screen-settings" aria-labelledby="t-set">
+        <div class="panel">
+          <button class="back" data-action="goto" data-target="menu" type="button">← Back</button>
+          <h2 id="t-set">Settings</h2>
+          <label class="toggle"><span>Sound effects</span><input type="checkbox" id="set-sound" /><i></i></label>
+          <label class="field range"><span class="field-label">Volume</span><input type="range" id="set-volume" min="0" max="100" step="5" /></label>
+          <label class="toggle"><span>Vibration (mobile)</span><input type="checkbox" id="set-haptics" /><i></i></label>
+          <label class="toggle"><span>Reduce motion</span><input type="checkbox" id="set-motion" /><i></i></label>
+          <div class="field">
+            <span class="field-label">Graphics</span>
+            <div class="seg" id="seg-quality" role="group" aria-label="Graphics quality"></div>
+          </div>
+          <div class="row">
+            <button class="btn" id="btn-fullscreen" type="button">Fullscreen</button>
+            <button class="btn danger" id="btn-reset-lb" type="button">Reset leaderboard</button>
+          </div>
+        </div>
+      </section>
+
+      <section class="screen" id="screen-howto" aria-labelledby="t-how">
+        <div class="panel">
+          <button class="back" data-action="goto" data-target="menu" type="button">← Back</button>
+          <h2 id="t-how">How to play</h2>
+          <ul class="how">
+            <li><b>Move</b><span>Mouse, touch-drag, or <kbd>W</kbd><kbd>S</kbd> / <kbd>↑</kbd><kbd>↓</kbd></span></li>
+            <li><b>Angle</b><span>Hit with the edge of your paddle to send the ball steeper. Moving paddles add spin.</span></li>
+            <li><b>Speed</b><span>Every return makes the ball faster. Long rallies earn bonus points.</span></li>
+            <li><b>Score</b><span>Win points, margin, rally length and speed – multiplied by bot difficulty.</span></li>
+            <li><b>Pause</b><span><kbd>Esc</kbd> or <kbd>P</kbd></span></li>
+          </ul>
+        </div>
+      </section>
+
+      <section class="screen" id="screen-pause" aria-labelledby="t-pause">
+        <div class="panel">
+          <h2 id="t-pause">Paused</h2>
+          <div class="stack">
+            <button class="btn primary big" data-action="resume" type="button">Resume</button>
+            <button class="btn" data-action="restart" type="button">Restart</button>
+            <button class="btn ghost" data-action="quit" type="button">Quit to menu</button>
+          </div>
+        </div>
+      </section>
+
+      <section class="screen" id="screen-over" aria-labelledby="over-title">
+        <div class="panel">
+          <p class="over-kicker" id="over-kicker"></p>
+          <h2 class="over-title" id="over-title"></h2>
+          <p class="over-score" id="over-final"></p>
+          <div id="over-ranked" hidden>
+            <div class="points"><span id="over-points">0</span><small>points</small></div>
+            <dl class="breakdown" id="over-breakdown"></dl>
+            <form class="save" id="save-form" autocomplete="off">
+              <input id="name-input" type="text" maxlength="12" placeholder="Your name" aria-label="Your name" enterkeyhint="done" />
+              <button class="btn primary" type="submit" id="btn-save">Save score</button>
+            </form>
+            <p class="rank" id="over-rank" aria-live="polite"></p>
+          </div>
+          <div class="row">
+            <button class="btn primary" data-action="restart" type="button">Rematch</button>
+            <button class="btn" data-action="quit" type="button">Menu</button>
+          </div>
+        </div>
+      </section>
+    </div>
+    <noscript><p style="color:#fff;padding:2rem;font-family:sans-serif">VOLT PONG needs JavaScript to run.</p></noscript>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
