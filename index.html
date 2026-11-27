@@ -3,52 +3,46 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no" />
-    <meta name="theme-color" content="#07080d" />
-    <meta name="description" content="SURGE – a fast arena survivor. Dodge, chain combos, pick upgrades and climb the daily leaderboard. Runs in any browser." />
+    <meta name="theme-color" content="#05060d" />
+    <meta name="description" content="SPIN – 3D table tennis in your browser. Real ball physics, spin, tournaments, a daily challenge and a leaderboard." />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="mobile-web-app-capable" content="yes" />
     <link rel="icon" href="./favicon.svg" type="image/svg+xml" />
     <link rel="manifest" href="./manifest.webmanifest" />
-    <title>SURGE – Arena Survivor</title>
+    <title>SPIN – 3D Table Tennis</title>
   </head>
   <body>
-    <div id="app">
-      <header id="hud" hidden>
-        <button id="btn-pause" class="icon-btn" type="button" aria-label="Pause game">
-          <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><rect x="6" y="5" width="4" height="14" rx="1.5" fill="currentColor"/><rect x="14" y="5" width="4" height="14" rx="1.5" fill="currentColor"/></svg>
-        </button>
-        <div id="hearts" aria-label="Health"></div>
-        <div class="hud-mid">
-          <output id="hud-score" aria-live="off">0</output>
-          <span id="hud-mult" class="chip">×1.0</span>
-        </div>
-        <div class="hud-right">
-          <span id="hud-time">0:00</span>
-          <span id="hud-level">LV 1</span>
-        </div>
-        <div id="xpbar" aria-hidden="true"><i id="xpfill"></i></div>
-      </header>
+    <div id="loading">LOADING</div>
+    <div id="stage"><canvas id="scene" aria-label="Table tennis table" role="img"></canvas></div>
 
-      <div id="stage">
-        <canvas id="game" aria-label="Arena" role="img"></canvas>
-        <div id="bossbar" hidden><span>HIVE CORE</span><i id="bossfill"></i></div>
-        <div id="banner" aria-live="assertive"></div>
-        <div id="hurt"></div>
-        <div id="stick" hidden><i></i></div>
-        <button id="btn-dash" class="dash-btn" type="button" aria-label="Dash" hidden><svg viewBox="0 0 24 24" width="30" height="30" aria-hidden="true"><path d="M3 12h6M11 12h4M17 6l6 6-6 6" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+    <header id="hud" hidden>
+      <button id="btn-pause" class="icon-btn" type="button" aria-label="Pause">
+        <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><rect x="6" y="5" width="4" height="14" rx="1.5" fill="currentColor"/><rect x="14" y="5" width="4" height="14" rx="1.5" fill="currentColor"/></svg>
+      </button>
+      <div class="scorebox">
+        <div class="side you"><b id="hud-name-0">YOU</b><output id="hud-score-0" aria-live="polite">0</output></div>
+        <div class="mid"><span class="serve-dot" id="serve-dot"></span><span id="hud-rally">RALLY 0</span></div>
+        <div class="side bot"><b id="hud-name-1">BOT</b><output id="hud-score-1" aria-live="polite">0</output></div>
       </div>
+    </header>
+    <div id="msg" aria-live="assertive"></div>
+    <div id="stats"><div id="shot"></div><div id="hint" hidden></div></div>
 
+    <div id="app">
       <section class="screen active" id="screen-menu" aria-labelledby="logo">
         <div class="panel menu-panel">
-          <h1 class="logo" id="logo"><span class="logo-main">SURGE</span></h1>
-          <p class="tagline">Survive. Chain. Surge.</p>
+          <h1 class="logo" id="logo"><span class="logo-main">SPIN</span><span class="logo-sub">3D TABLE TENNIS</span></h1>
+          <p class="tagline">Real physics. Real spin. Real rivals.</p>
           <nav class="stack" aria-label="Main menu">
             <button class="daily" data-action="play-daily" type="button">
               <span class="daily-top"><b>Daily Challenge</b><em class="tag" id="daily-date"></em></span>
               <span class="daily-sub" id="daily-sub"></span>
               <span class="daily-play">Play <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
             </button>
-            <button class="btn big" data-action="play-free" type="button">Free Run <span class="hint">random seed</span></button>
+            <div class="row">
+              <button class="btn big" data-action="goto" data-target="tournament" type="button">Tournament</button>
+              <button class="btn big" data-action="goto" data-target="quick" type="button">Quick match</button>
+            </div>
             <div class="row">
               <button class="btn" data-action="goto" data-target="leaderboard" type="button">Leaderboard</button>
               <button class="btn" data-action="goto" data-target="profile" type="button">Profile <span class="lvl-chip" id="menu-level">1</span></button>
@@ -61,12 +55,22 @@
         </div>
       </section>
 
-      <section class="screen" id="screen-levelup" aria-labelledby="t-up">
+      <section class="screen" id="screen-quick" aria-labelledby="t-quick">
         <div class="panel wide">
-          <p class="over-kicker" id="up-kicker">Level up</p>
-          <h2 id="t-up">Choose an upgrade</h2>
-          <div class="cards" id="up-cards"></div>
-          <p class="sub center">Press <kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd> or tap a card</p>
+          <button class="back" data-action="goto" data-target="menu" type="button">← Back</button>
+          <h2 id="t-quick">Quick match</h2>
+          <p class="sub">First to 11. Harder opponents multiply your ranked score.</p>
+          <div class="cards" id="quick-cards"></div>
+        </div>
+      </section>
+
+      <section class="screen" id="screen-tournament" aria-labelledby="t-tour">
+        <div class="panel wide">
+          <button class="back" data-action="goto" data-target="menu" type="button">← Back</button>
+          <h2 id="t-tour">Tournament</h2>
+          <p class="sub">Beat all four opponents in a row. Lose and you restart the ladder.</p>
+          <div class="cards" id="tour-cards"></div>
+          <p class="note" id="tour-note"></p>
         </div>
       </section>
 
@@ -75,7 +79,7 @@
           <h2 id="t-pause">Paused</h2>
           <div class="stack">
             <button class="btn primary big" data-action="resume" type="button">Resume</button>
-            <button class="btn" data-action="restart" type="button">Restart run</button>
+            <button class="btn" data-action="restart" type="button">Restart match</button>
             <button class="btn ghost" data-action="quit" type="button">Quit to menu</button>
           </div>
         </div>
@@ -84,7 +88,8 @@
       <section class="screen" id="screen-over" aria-labelledby="over-title">
         <div class="panel over">
           <p class="over-kicker" id="over-kicker"></p>
-          <h2 class="over-title" id="over-title">Run over</h2>
+          <h2 class="over-title" id="over-title"></h2>
+          <p class="over-final" id="over-final"></p>
           <div class="points"><span id="over-score">0</span><small id="over-best"></small></div>
           <dl class="stats" id="over-stats"></dl>
           <div class="xp-gain">
@@ -98,7 +103,7 @@
           </form>
           <p class="rank" id="over-rank" aria-live="polite"></p>
           <div class="row">
-            <button class="btn primary" data-action="restart" type="button">Run again</button>
+            <button class="btn primary" id="btn-next" data-action="next" type="button">Rematch</button>
             <button class="btn" id="btn-share" type="button">Share</button>
           </div>
           <button class="btn ghost" data-action="quit" type="button">Menu</button>
@@ -134,7 +139,7 @@
             <input id="prof-name" class="text" type="text" maxlength="14" placeholder="Your name" aria-label="Name" />
           </div>
           <div class="field">
-            <span class="field-label">Colour</span>
+            <span class="field-label">Paddle colour</span>
             <div class="swatches" id="swatches"></div>
           </div>
         </div>
@@ -151,6 +156,10 @@
           <label class="toggle"><span>Vibration (mobile)</span><input type="checkbox" id="set-haptics" /><i></i></label>
           <label class="toggle"><span>Reduce motion &amp; shake</span><input type="checkbox" id="set-motion" /><i></i></label>
           <div class="field">
+            <span class="field-label">Aim assist</span>
+            <div class="seg" id="seg-assist" role="group" aria-label="Aim assist"></div>
+          </div>
+          <div class="field">
             <span class="field-label">Graphics</span>
             <div class="seg" id="seg-quality" role="group" aria-label="Graphics quality"></div>
           </div>
@@ -166,18 +175,17 @@
           <button class="back" data-action="goto" data-target="menu" type="button">← Back</button>
           <h2 id="t-how">How to play</h2>
           <ul class="how">
-            <li><b>Move</b><span><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> / arrows, mouse (follow cursor), touch-drag anywhere, or a gamepad.</span></li>
-            <li><b>Shoot</b><span>Automatic – you aim by <em>positioning</em>. Your gun targets the nearest enemy.</span></li>
-            <li><b>Dash</b><span><kbd>Space</kbd> / click / dash button. Brief invulnerability – dash <em>through</em> bullets.</span></li>
-            <li><b>Level up</b><span>Collect XP gems. Every level offers 3 upgrades – build your combo of weapons.</span></li>
-            <li><b>Combo</b><span>Chain kills within 2.5s to raise your score multiplier. Getting hit halves it.</span></li>
-            <li><b>Daily</b><span>Everyone gets the same seed each day. One leaderboard, unlimited attempts, best run counts.</span></li>
-            <li><b>Fair play</b><span>Every run is recorded as an input log and re-simulated on the server before it can rank.</span></li>
+            <li><b>Move</b><span>Move the mouse (or drag a finger) – the paddle follows your cursor. Put it where the ball will be.</span></li>
+            <li><b>Swing</b><span>Sweep <em>through</em> the ball. Faster swing = harder shot. Swing up for topspin, flatten out to drive, brush down for backspin.</span></li>
+            <li><b>Aim</b><span>Move sideways while you hit to send the ball left or right. Sidespin makes it curve.</span></li>
+            <li><b>Serve</b><span>Click / tap / <kbd>Space</kbd> to toss, then hit the falling ball. It must bounce on your side first, then theirs.</span></li>
+            <li><b>Rules</b><span>First to 11, win by 2. Serve changes every 2 points. Let the ball bounce once on your side before returning it.</span></li>
+            <li><b>Pause</b><span><kbd>Esc</kbd> or <kbd>P</kbd></span></li>
           </ul>
         </div>
       </section>
     </div>
-    <noscript><p style="color:#fff;padding:2rem;font-family:sans-serif">SURGE needs JavaScript to run.</p></noscript>
+    <noscript><p style="color:#fff;padding:2rem;font-family:sans-serif">SPIN needs JavaScript and WebGL.</p></noscript>
     <script type="module" src="/src/main.ts"></script>
   </body>
 </html>

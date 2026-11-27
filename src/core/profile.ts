@@ -17,28 +17,29 @@ export const THEMES: Theme[] = [
 ];
 
 export const TITLES: [number, string][] = [
-  [1, 'Rookie'], [3, 'Spark'], [5, 'Pulse'], [8, 'Arc'], [12, 'Voltage'], [16, 'Surge'], [20, 'Overload'], [25, 'Apex'],
+  [1, 'Rookie'], [3, 'Club player'], [6, 'Spinner'], [10, 'Smasher'], [15, 'Pro'], [20, 'Champion'], [28, 'Legend'],
 ];
 
 export interface Profile {
   name: string;
   xp: number;
-  runs: number;
-  kills: number;
-  seconds: number;
-  bosses: number;
+  matches: number;
+  wins: number;
+  points: number;
   bestScore: number;
-  bestTime: number;
+  bestRally: number;
   streak: number;
   lastDailyDay: string;
   dailyBest: Record<string, number>;
+  tournamentStage: number; // 0..4 – opponents beaten in the current run
+  tournamentsWon: number;
   theme: string;
 }
 
-const KEY = 'surge:profile:v1';
+const KEY = 'spin:profile:v1';
 
 export function emptyProfile(): Profile {
-  return { name: '', xp: 0, runs: 0, kills: 0, seconds: 0, bosses: 0, bestScore: 0, bestTime: 0, streak: 0, lastDailyDay: '', dailyBest: {}, theme: 'volt' };
+  return { name: '', xp: 0, matches: 0, wins: 0, points: 0, bestScore: 0, bestRally: 0, streak: 0, lastDailyDay: '', dailyBest: {}, tournamentStage: 0, tournamentsWon: 0, theme: 'volt' };
 }
 
 export function loadProfile(): Profile {
@@ -58,9 +59,7 @@ export function saveProfile(p: Profile): void {
   }
 }
 
-export function xpForLevel(level: number): number {
-  return 120 + (level - 1) * 60;
-}
+export const xpForLevel = (level: number): number => 100 + (level - 1) * 50;
 
 export function levelInfo(totalXp: number): { level: number; into: number; need: number } {
   let level = 1;
@@ -78,26 +77,22 @@ export function titleFor(level: number): string {
   return t;
 }
 
-export function runXp(score: number, seconds: number, kills: number, bosses: number): number {
-  return Math.floor(score / 90 + seconds / 5 + kills / 12 + bosses * 40);
-}
-
-function dayDiff(a: string, b: string): number {
-  return Math.round((Date.parse(b) - Date.parse(a)) / 86400000);
-}
-
-export interface RunResult {
-  mode: 'daily' | 'free';
+export interface MatchSummary {
+  mode: 'quick' | 'tournament' | 'daily';
   day: string;
   score: number;
-  seconds: number;
-  kills: number;
-  bosses: number;
+  won: boolean;
+  pointsFor: number;
+  pointsAgainst: number;
+  rally: number;
+  opponentLevel: number;
 }
 
-export function applyRun(p: Profile, r: RunResult): { gained: number; levelBefore: number; levelAfter: number; unlocked: Theme[]; newBest: boolean } {
+const dayDiff = (a: string, b: string) => Math.round((Date.parse(b) - Date.parse(a)) / 86400000);
+
+export function applyMatch(p: Profile, r: MatchSummary): { gained: number; levelBefore: number; levelAfter: number; unlocked: Theme[]; newBest: boolean } {
   const before = levelInfo(p.xp).level;
-  let gained = runXp(r.score, r.seconds, r.kills, r.bosses);
+  let gained = Math.floor(r.score / 40) + (r.won ? 30 + r.opponentLevel * 15 : 8) + r.rally;
   if (r.mode === 'daily') {
     if (p.lastDailyDay !== r.day) {
       gained += 40;
@@ -109,14 +104,20 @@ export function applyRun(p: Profile, r: RunResult): { gained: number; levelBefor
     while (keys.length > 21) delete p.dailyBest[keys.shift()!];
   }
   p.xp += gained;
-  p.runs++;
-  p.kills += r.kills;
-  p.seconds += r.seconds;
-  p.bosses += r.bosses;
+  p.matches++;
+  if (r.won) p.wins++;
+  p.points += r.pointsFor;
+  p.bestRally = Math.max(p.bestRally, r.rally);
   const newBest = r.score > p.bestScore;
   p.bestScore = Math.max(p.bestScore, r.score);
-  p.bestTime = Math.max(p.bestTime, r.seconds);
   const after = levelInfo(p.xp).level;
-  const unlocked = THEMES.filter((t) => t.level > before && t.level <= after);
-  return { gained, levelBefore: before, levelAfter: after, unlocked, newBest };
+  return { gained, levelBefore: before, levelAfter: after, unlocked: THEMES.filter((t) => t.level > before && t.level <= after), newBest };
+}
+
+const MULT = [1, 1.4, 2, 3];
+
+/** Ranked score for a finished match against a bot. */
+export function matchScore(won: boolean, pointsFor: number, pointsAgainst: number, rally: number, opponentLevel: number): number {
+  const base = pointsFor * 100 + (won ? 1000 + Math.max(0, pointsFor - pointsAgainst) * 150 : 0) + Math.min(rally, 60) * 30;
+  return Math.round(base * (MULT[opponentLevel] ?? 1));
 }

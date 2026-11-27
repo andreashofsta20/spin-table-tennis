@@ -1,7 +1,7 @@
 {
-  "name": "VOLT PONG",
-  "short_name": "VOLT",
-  "description": "A competitive neon Pong. Play the bot, beat your friends, climb the leaderboard.",
+  "name": "SPIN",
+  "short_name": "SPIN",
+  "description": "3D table tennis with real physics, tournaments and a leaderboard.",
   "start_url": "./",
   "display": "fullscreen",
   "orientation": "any",

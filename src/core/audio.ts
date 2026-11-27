@@ -1,6 +1,4 @@
-export type Sfx =
-  | 'shoot' | 'hit' | 'kill' | 'hurt' | 'gem' | 'levelup' | 'choose' | 'dash' | 'nova' | 'arc'
-  | 'bossWarn' | 'bossDead' | 'death' | 'heal' | 'click' | 'minute' | 'tick';
+export type Sfx = 'hit' | 'smash' | 'bounce' | 'net' | 'toss' | 'point' | 'lose' | 'win' | 'click' | 'tick' | 'cheer' | 'serve';
 
 const ROOTS = [57, 53, 48, 55]; // A F C G (MIDI) – 2 bars each
 const SCALE = [0, 3, 5, 7, 10]; // minor pentatonic
@@ -109,66 +107,47 @@ export class Audio {
   play(name: Sfx, v = 0, pan = 0): void {
     if (!this.ctx || !this.enabled) return;
     switch (name) {
-      case 'shoot':
-        this.tone(720 - v * 100, 0.06, 'square', 0.035, { slide: 260, pan });
-        break;
-      case 'hit':
-        this.tone(190, 0.05, 'triangle', 0.08, { slide: 120, pan });
-        break;
-      case 'kill': {
-        const f = 260 * Math.pow(1.0595, Math.min(v, 24));
-        this.tone(f, 0.12, 'triangle', 0.16, { slide: f * 0.5, pan });
-        this.burst(0.09, 0.12, 1800, 'bandpass', { pan });
+      case 'hit': {
+        const f = 520 + v * 380;
+        this.tone(f, 0.07, 'triangle', 0.35, { slide: f * 0.55, pan });
+        this.tone(f * 2.4, 0.03, 'square', 0.06, { pan });
+        this.burst(0.05, 0.28, 3200, 'bandpass', { pan, q: 1.2 });
         break;
       }
-      case 'hurt':
-        this.tone(160, 0.35, 'sawtooth', 0.28, { slide: 40 });
-        this.burst(0.3, 0.3, 500, 'lowpass');
+      case 'smash':
+        this.tone(300, 0.14, 'sawtooth', 0.25, { slide: 90, pan });
+        this.burst(0.18, 0.4, 1500, 'bandpass', { pan });
         break;
-      case 'gem': {
-        const f = 700 * Math.pow(1.0595, Math.min(v, 12) * 2);
-        this.tone(f, 0.07, 'sine', 0.07, { pan });
+      case 'bounce':
+        this.tone(980 + v * 200, 0.045, 'sine', 0.28, { slide: 620, pan });
+        this.burst(0.03, 0.15, 5200, 'highpass', { pan });
         break;
-      }
-      case 'levelup':
-        [523, 659, 784, 1047].forEach((f, i) => this.tone(f, 0.22, 'triangle', 0.17, { delay: i * 0.07 }));
+      case 'net':
+        this.tone(230, 0.09, 'triangle', 0.2, { slide: 140, pan });
+        this.burst(0.08, 0.14, 2600, 'highpass', { pan });
         break;
-      case 'choose':
-        this.tone(880, 0.12, 'triangle', 0.2, { slide: 1320 });
-        this.tone(1320, 0.18, 'sine', 0.14, { delay: 0.05 });
+      case 'toss':
+        this.tone(420, 0.18, 'sine', 0.12, { slide: 760 });
         break;
-      case 'dash':
-        this.burst(0.18, 0.22, 2400, 'bandpass', { q: 0.7 });
-        this.tone(300, 0.16, 'sawtooth', 0.08, { slide: 900 });
+      case 'serve':
+        this.tone(660, 0.09, 'triangle', 0.18);
         break;
-      case 'nova':
-        this.tone(140, 0.5, 'sine', 0.35, { slide: 40 });
-        this.burst(0.4, 0.25, 900, 'lowpass');
+      case 'point':
+        this.tone(520, 0.2, 'triangle', 0.2);
+        this.tone(780, 0.28, 'triangle', 0.16, { delay: 0.09 });
         break;
-      case 'arc':
-        this.burst(0.1, 0.18, 4200, 'highpass', { pan });
-        this.tone(1400, 0.08, 'sawtooth', 0.05, { slide: 300, pan });
+      case 'lose':
+        this.tone(300, 0.35, 'sawtooth', 0.14, { slide: 130 });
         break;
-      case 'bossWarn':
-        for (let i = 0; i < 3; i++) this.tone(110, 0.3, 'sawtooth', 0.2, { delay: i * 0.45, slide: 90 });
+      case 'win':
+        [523, 659, 784, 1047, 1319].forEach((f, i) => this.tone(f, 0.3, 'triangle', 0.2, { delay: i * 0.09 }));
         break;
-      case 'bossDead':
-        [392, 523, 659, 784, 1047].forEach((f, i) => this.tone(f, 0.4, 'triangle', 0.2, { delay: i * 0.08 }));
-        this.tone(70, 1, 'sine', 0.4, { slide: 30 });
-        break;
-      case 'death':
-        this.tone(330, 1.1, 'sawtooth', 0.22, { slide: 40 });
-        this.burst(1, 0.35, 700, 'lowpass');
-        break;
-      case 'heal':
-        [660, 880, 1100].forEach((f, i) => this.tone(f, 0.15, 'sine', 0.14, { delay: i * 0.06 }));
+      case 'cheer':
+        this.burst(1.2, 0.2, 1100, 'bandpass', { q: 0.4 });
+        this.burst(0.9, 0.16, 2400, 'bandpass', { q: 0.5, delay: 0.1 });
         break;
       case 'click':
         this.tone(560, 0.05, 'triangle', 0.14);
-        break;
-      case 'minute':
-        this.tone(880, 0.3, 'sine', 0.14);
-        this.tone(1320, 0.4, 'sine', 0.1, { delay: 0.1 });
         break;
       case 'tick':
         this.tone(660, 0.08, 'sine', 0.18);

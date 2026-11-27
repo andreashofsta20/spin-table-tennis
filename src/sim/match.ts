@@ -51,8 +51,8 @@ export class Match {
   private phaseTimer = 0;
   private fx = 0; // smoothed paddle velocity
   private fy = 0;
-  private pendingShot = false;
   lastPointReason = '';
+  private acc = 0;
 
   constructor(readonly cfg: MatchConfig) {
     this.rand = cfg.rand ?? Math.random;
@@ -108,9 +108,14 @@ export class Match {
 
   /** Real-time update. dt in real seconds. */
   update(dt: number, input: PlayerInput): void {
-    const sdt = dt * TIME_SCALE;
-    const n = Math.max(1, Math.round(sdt / H));
-    for (let i = 0; i < n; i++) this.stepOnce(input);
+    this.acc += dt * TIME_SCALE;
+    let n = 0;
+    while (this.acc >= H && n < 80) {
+      this.stepOnce(input);
+      this.acc -= H;
+      n++;
+    }
+    if (n === 80) this.acc = 0;
   }
 
   private stepOnce(input: PlayerInput): void {
@@ -122,7 +127,7 @@ export class Match {
       this.phaseTimer -= H / TIME_SCALE;
       this.freeBall();
       if (this.phaseTimer <= 0) {
-        if (this.winner >= 0) {
+        if (this.winner === 0 || this.winner === 1) {
           this.phase = 'over';
           this.emit({ t: 'over', winner: this.winner });
         } else this.beginServe();

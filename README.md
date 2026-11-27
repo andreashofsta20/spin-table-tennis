@@ -1,33 +1,19 @@
-# ⚡ VOLT PONG
+# 🏓 SPIN – 3D table tennis
 
-Et konkurransepreget neon-Pong som kjører i nettleseren – mot bot, mot en venn, og opp på leaderboardet.
+Physics-based 3D table tennis in the browser. Real spin (topspin, backspin, sidespin that curves the ball), four bot levels, a tournament ladder, a daily challenge and a leaderboard.
 
-**Spill:** se GitHub Pages-lenken i repoets «About»-felt.
+## Play
+Move the mouse (or drag a finger) to position the paddle and **sweep through the ball** – faster swing = harder shot, the swing direction decides spin and placement. Click / tap / `Space` to toss when serving. `Esc` pauses.
 
-## Funksjoner
-- 🤖 Rangerte kamper mot bot – 4 vanskelighetsgrader (Rookie → Volt)
-- 👥 2 spillere på samme enhet (tastatur eller touch)
-- 🏆 Leaderboard med poengformel, filter per vanskelighetsgrad
-- 📱 Responsivt: desktop, nettbrett og mobil (portrett roterer banen)
-- 🔊 Syntetisert lyd (WebAudio), vibrasjon, fullskjerm, installerbar PWA
-- ⚙️ Auto-kvalitet som senker effekter hvis FPS faller
-
-## Kontroller
-| | Spiller 1 | Spiller 2 |
-|---|---|---|
-| Tastatur | `W` / `S` (i botmodus også `↑` / `↓`) | `↑` / `↓` |
-| Mus / touch | Dra / beveg | Dra på egen banehalvdel |
-| Pause | `Esc` / `P` | |
-
-## Utvikling
+## Develop
 ```bash
 npm install
-npm run dev        # utviklingsserver
-npm test           # enhetstester (Vitest)
-npm run build      # typecheck + produksjonsbygg til dist/
+npm run dev     # dev server
+npm test        # physics, swing model and match-rule tests
+npm run build   # typecheck + production build in dist/
 ```
 
-Se `docs/PLAN.md` for arkitektur og `docs/DESIGN.md` for designsystemet.
+## Stack
+TypeScript · Vite · three.js · WebAudio · Vitest · GitHub Actions + Pages
 
-## Teknologi
-TypeScript · Vite · Canvas 2D · WebAudio · Vitest · GitHub Actions + Pages
+See [`docs/PLAN.md`](docs/PLAN.md) for architecture and roadmap.

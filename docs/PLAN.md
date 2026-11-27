@@ -1,39 +1,30 @@
-# VOLT PONG – prosjektplan
+# SPIN – 3D table tennis
 
-## Mål
-Et profesjonelt, konkurransepreget Pong-spill som kjører i alle moderne nettlesere (desktop, nettbrett, mobil).
+## Vision
+A competitive, physics-driven 3D table-tennis game that runs in any modern browser (desktop + mobile).
 
-## Krav → løsning
-| Krav | Løsning |
+## Pillars
+| Pillar | Implementation |
 |---|---|
-| Fungerer i nettleser | Vite + TypeScript, ren Canvas 2D, ingen runtime-avhengigheter |
-| Konkurransepreget | Rangerte kamper mot bot (4 nivåer), poengformel, leaderboard |
-| Mot bot | `src/game/ai.ts` – prediksjon med refleksjon mot vegger, reaksjonstid og feilmargin per nivå |
-| Leaderboard | `src/core/leaderboard.ts` – `LeaderboardProvider`-grensesnitt, lokal implementasjon (localStorage) |
-| Ytelse | Fast fysikk-steg 120 Hz + interpolert rendering, forhåndsrendret bakgrunn/sprites, partikkel-pool (typed arrays), auto-kvalitet, DPR-cap |
-| Alle enheter | Tastatur, mus, touch (flerberøring i 2P), portrett-modus roterer banen, safe-area, PWA/offline |
-| Profft design | Eget designsystem (`docs/DESIGN.md`), glass-UI, neon-palett, selvhostede fonter |
-| GitHub | Repo + CI (typecheck, tester, build) + automatisk deploy til GitHub Pages |
+| Real ball physics | `src/sim/physics.ts` – gravity, drag, Magnus (spin curves the ball), friction-based bounces on table and paddle, net |
+| Skill-based swing | `src/sim/swing.ts` – paddle speed/direction → power, angle and spin; tunable aim-assist (Off…High) |
+| Opponents | `src/sim/bot.ts` – 4 levels (Rookie → Elite): reaction time, noise, pressure, shot-solver that picks spin & placement |
+| Rules | `src/sim/match.ts` – serve/toss, let, faults, first to 11 win-by-2, serve rotation |
+| Look | `src/render/world.ts` – three.js, bloom, shadows, neon arena, robot opponent, GPU particles, spin-visible ball |
+| Hook | Tournament ladder, daily challenge (seeded bot), XP / levels / paddle colours, global leaderboard |
+| Performance | Fixed 480 Hz physics step, quality tiers (auto-downgrade), DPR caps, no external assets |
 
-## Arkitektur
+## Structure
 ```
-src/
-  main.ts            App: livssyklus, UI-kobling, spill-løkke
-  core/              audio (WebAudio-synth), input, settings, leaderboard
-  game/              constants, game (fysikk/regler), ai, effects, renderer, view
-  ui/                skjermer, segmenterte kontroller, formattering
-  styles.css         design tokens + komponenter
-tests/               Vitest: AI-prediksjon, poeng, simulering
+src/sim      pure TypeScript game logic (no DOM) – shared with tests and the future server
+src/render   three.js scene, particles
+src/core     audio (WebAudio synth + generative music), input, profile, leaderboard, settings
+src/ui       DOM helpers
+tests        Vitest: physics, swing model, match rules
 ```
 
-## Spillmekanikk
-- Bane 1600×900 logiske enheter, skaleres til skjerm. I portrett roteres banen 90°.
-- Ballfart 780 px/s, +42 px/s per retur, maks 2000. Treffpunkt på racket styrer vinkel (maks 56°), racketens fart gir spinn.
-- Først til 7 (rangert). 2 spillere: 3/5/7/11.
-- Score = (poeng·100 + seier 500 + margin·120 + rally·15 + fartsbonus) × vanskelighetsmultiplikator (1 / 1.5 / 2.2 / 3.5).
-
-## Veikart
-1. ✅ Kjernespill, bot, 2P, lokal leaderboard, lyd, PWA
-2. Global leaderboard (Supabase/Firebase) via `LeaderboardProvider`
-3. Online 1v1 (WebSocket / WebRTC)
-4. Power-ups, skins, daglige utfordringer
+## Roadmap
+1. ✅ Core game, bots, tournament, daily, local leaderboard, audio, PWA
+2. Global leaderboard (Supabase table + edge function, see `supabase/`)
+3. Online 1v1 ranked (WebSocket relay on Cloudflare Durable Objects, Elo matchmaking)
+4. Replays / slow-motion highlights, more arenas and paddles
