@@ -1,107 +1,130 @@
-import { DIFFICULTIES, type Difficulty } from '../game/constants';
-import type { MatchResult } from '../game/game';
-
-export interface Entry {
+export interface Row {
   id: string;
   name: string;
   score: number;
-  difficulty: Difficulty;
-  won: boolean;
-  playerPoints: number;
-  botPoints: number;
-  seconds: number;
-  maxRally: number;
-  date: number;
+  ticks: number;
+  level: number;
+  kills: number;
+  day: string;
+  mode: 'daily' | 'free';
+  at: number;
 }
 
-export interface ScoreBreakdown {
-  points: number;
-  win: number;
-  margin: number;
-  rally: number;
-  speed: number;
-  multiplier: number;
-  total: number;
+export interface BoardQuery {
+  scope: 'daily' | 'all';
+  day: string;
 }
 
-/** Human (side 0) vs bot score. Ranked bot matches are always first to 7. */
-export function computeScore(r: MatchResult): ScoreBreakdown {
-  const [me, bot] = r.scores;
-  const won = r.winner === 0;
-  const multiplier = DIFFICULTIES[r.difficulty].multiplier;
-  const points = me * 100;
-  const win = won ? 500 : 0;
-  const margin = won ? Math.max(0, me - bot) * 120 : 0;
-  const rally = Math.min(r.maxRally, 40) * 15;
-  const speed = won ? Math.max(0, Math.round(150 - r.seconds)) * 4 : 0;
-  const total = Math.round((points + win + margin + rally + speed) * multiplier);
-  return { points, win, margin, rally, speed, multiplier, total };
+export interface Submission {
+  name: string;
+  replay: string;
+  mode: 'daily' | 'free';
+  day: string;
+  score: number;
+  ticks: number;
+  level: number;
+  kills: number;
 }
 
-export interface LeaderboardProvider {
-  list(): Promise<Entry[]>;
-  submit(entry: Entry): Promise<void>;
-  clear(): Promise<void>;
+export interface SubmitResult {
+  ok: boolean;
+  rank?: number;
+  total?: number;
+  error?: string;
 }
 
-const KEY = 'volt:leaderboard:v1';
-const MAX_ENTRIES = 100;
+export interface Board {
+  readonly kind: 'local' | 'remote';
+  top(q: BoardQuery, limit?: number): Promise<Row[]>;
+  submit(s: Submission): Promise<SubmitResult>;
+  clear?(): Promise<void>;
+}
 
-export class LocalLeaderboard implements LeaderboardProvider {
-  private read(): Entry[] {
+export function sanitizeName(raw: string): string {
+  const clean = raw.replace(/[^\p{L}\p{N} _.\-]/gu, '').trim().slice(0, 14);
+  return clean || 'PLAYER';
+}
+
+const matches = (r: Row, q: BoardQuery) => (q.scope === 'all' ? true : r.mode === 'daily' && r.day === q.day);
+
+/** Scores kept on this device. Always available, never verified. */
+export class LocalBoard implements Board {
+  readonly kind = 'local' as const;
+  private readonly key = 'surge:board:v1';
+
+  private read(): Row[] {
     try {
-      const raw = localStorage.getItem(KEY);
-      const arr = raw ? (JSON.parse(raw) as unknown) : [];
-      if (!Array.isArray(arr)) return [];
-      return arr.filter(
-        (e): e is Entry => !!e && typeof e.score === 'number' && typeof e.name === 'string' && e.difficulty in DIFFICULTIES,
-      );
+      const arr = JSON.parse(localStorage.getItem(this.key) ?? '[]') as Row[];
+      return Array.isArray(arr) ? arr.filter((r) => r && typeof r.score === 'number') : [];
     } catch {
       return [];
     }
   }
 
-  async list(): Promise<Entry[]> {
-    return this.read().sort((a, b) => b.score - a.score || a.date - b.date);
+  async top(q: BoardQuery, limit = 50): Promise<Row[]> {
+    return this.read()
+      .filter((r) => matches(r, q))
+      .sort((a, b) => b.score - a.score || a.at - b.at)
+      .slice(0, limit);
+  }
+
+  async submit(s: Submission): Promise<SubmitResult> {
+    const all = this.read();
+    const row: Row = {
+      id: `l${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`,
+      name: sanitizeName(s.name), score: s.score, ticks: s.ticks, level: s.level, kills: s.kills, day: s.day, mode: s.mode, at: Date.now(),
+    };
+    all.push(row);
+    all.sort((a, b) => b.score - a.score);
+    try {
+      localStorage.setItem(this.key, JSON.stringify(all.slice(0, 200)));
+    } catch {
+      /* storage full */
+    }
+    const scope: BoardQuery = s.mode === 'daily' ? { scope: 'daily', day: s.day } : { scope: 'all', day: s.day };
+    const list = all.filter((r) => matches(r, scope));
+    return { ok: true, rank: list.findIndex((r) => r.id === row.id) + 1, total: list.length };
   }
 
   async clear(): Promise<void> {
     try {
-      localStorage.removeItem(KEY);
+      localStorage.removeItem(this.key);
     } catch {
       /* ignore */
     }
   }
+}
 
-  async submit(entry: Entry): Promise<void> {
-    const all = this.read();
-    all.push(entry);
-    all.sort((a, b) => b.score - a.score || a.date - b.date);
-    try {
-      localStorage.setItem(KEY, JSON.stringify(all.slice(0, MAX_ENTRIES)));
-    } catch {
-      /* storage full / unavailable */
-    }
+const SUPABASE_URL = (import.meta.env.VITE_SUPABASE_URL as string | undefined)?.replace(/\/$/, '');
+const SUPABASE_KEY = import.meta.env.VITE_SUPABASE_ANON_KEY as string | undefined;
+
+export const remoteConfigured = !!(SUPABASE_URL && SUPABASE_KEY);
+
+/** Global board backed by Supabase. Scores are only accepted via the `submit-run` edge function, which re-simulates the replay. */
+export class RemoteBoard implements Board {
+  readonly kind = 'remote' as const;
+
+  private headers(): HeadersInit {
+    return { apikey: SUPABASE_KEY!, Authorization: `Bearer ${SUPABASE_KEY!}`, 'Content-Type': 'application/json' };
   }
-}
 
-export function sanitizeName(raw: string): string {
-  const clean = raw.replace(/[^\p{L}\p{N} _.\-]/gu, '').trim().slice(0, 12);
-  return clean || 'PLAYER';
-}
+  async top(q: BoardQuery, limit = 50): Promise<Row[]> {
+    const filter = q.scope === 'daily' ? `&mode=eq.daily&day=eq.${encodeURIComponent(q.day)}` : '';
+    const url = `${SUPABASE_URL}/rest/v1/runs?select=id,name,score,ticks,level,kills,day,mode,created_at&order=score.desc&limit=${limit}${filter}`;
+    const res = await fetch(url, { headers: this.headers() });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const rows = (await res.json()) as (Row & { created_at: string })[];
+    return rows.map((r) => ({ ...r, at: Date.parse(r.created_at) || 0 }));
+  }
 
-export function makeEntry(name: string, r: MatchResult): Entry {
-  const b = computeScore(r);
-  return {
-    id: `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 7)}`,
-    name: sanitizeName(name),
-    score: b.total,
-    difficulty: r.difficulty,
-    won: r.winner === 0,
-    playerPoints: r.scores[0],
-    botPoints: r.scores[1],
-    seconds: Math.round(r.seconds),
-    maxRally: r.maxRally,
-    date: Date.now(),
-  };
+  async submit(s: Submission): Promise<SubmitResult> {
+    const res = await fetch(`${SUPABASE_URL}/functions/v1/submit-run`, {
+      method: 'POST',
+      headers: this.headers(),
+      body: JSON.stringify({ name: sanitizeName(s.name), replay: s.replay, mode: s.mode, day: s.day }),
+    });
+    const body = (await res.json().catch(() => ({}))) as SubmitResult;
+    if (!res.ok) return { ok: false, error: body.error ?? `HTTP ${res.status}` };
+    return body;
+  }
 }

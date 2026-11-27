@@ -1,8 +1,8 @@
 {
-  "name": "volt-pong",
+  "name": "surge",
   "private": true,
   "version": "1.0.0",
-  "description": "VOLT PONG – a competitive, premium browser Pong game",
+  "description": "SURGE – competitive arena survivor with a daily leaderboard",
   "type": "module",
   "scripts": {
     "dev": "vite",
