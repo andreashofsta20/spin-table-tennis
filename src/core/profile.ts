@@ -34,12 +34,14 @@ export interface Profile {
   tournamentStage: number; // 0..4 – opponents beaten in the current run
   tournamentsWon: number;
   theme: string;
+  tutorialDone: boolean;
+  rating?: number;
 }
 
 const KEY = 'spin:profile:v1';
 
 export function emptyProfile(): Profile {
-  return { name: '', xp: 0, matches: 0, wins: 0, points: 0, bestScore: 0, bestRally: 0, streak: 0, lastDailyDay: '', dailyBest: {}, tournamentStage: 0, tournamentsWon: 0, theme: 'volt' };
+  return { name: '', xp: 0, matches: 0, wins: 0, points: 0, bestScore: 0, bestRally: 0, streak: 0, lastDailyDay: '', dailyBest: {}, tournamentStage: 0, tournamentsWon: 0, theme: 'volt', tutorialDone: false };
 }
 
 export function loadProfile(): Profile {

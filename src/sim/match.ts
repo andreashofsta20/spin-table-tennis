@@ -22,7 +22,12 @@ export interface MatchConfig {
   firstServer: 0 | 1;
   rand?: Rand;
   autoPlayer?: boolean; // tests: side 0 is also a scripted bot
+  easyServe?: boolean; // one click = a valid, gentle serve
+  remote?: { assist: number }; // side 1 is a human on the network instead of a bot
 }
+
+/** The subset of Match that the renderer and HUD read – implemented by Match (host) and RemoteView (guest). */
+export type MatchView = Pick<Match, 'ball' | 'player' | 'opp' | 'phase' | 'score' | 'rally' | 'bestRally' | 'winner' | 'time' | 'totalPoints' | 'events'>;
 
 export interface PlayerInput {
   x: number; // desired paddle x (m)
@@ -53,6 +58,10 @@ export class Match {
   private fy = 0;
   lastPointReason = '';
   private acc = 0;
+  remoteIn = { x: 0, y: 0.95, serve: false };
+  private rfx = 0;
+  private rfy = 0;
+  private serveWait = 0;
 
   constructor(readonly cfg: MatchConfig) {
     this.rand = cfg.rand ?? Math.random;
@@ -80,6 +89,7 @@ export class Match {
   private beginServe(): void {
     this.server = this.computeServer();
     this.phase = 'serve';
+    this.serveWait = 0;
     this.phaseTimer = this.server === 1 || this.auto ? 1.1 : 0;
     this.hitter = -1;
     this.bounces = [0, 0];
@@ -94,8 +104,9 @@ export class Match {
   }
 
   private handPos(): { x: number; y: number; z: number } {
-    if (this.server === 0) return { x: this.player.x, y: TABLE.y + 0.28, z: 1.5 };
-    return { x: this.bot.px * 0 + 0.1, y: TABLE.y + 0.3, z: -1.5 };
+    if (this.server === 0) return { x: Math.max(-0.6, Math.min(0.6, this.player.x)), y: TABLE.y + 0.28, z: 1.5 };
+    if (this.cfg.remote) return { x: Math.max(-0.6, Math.min(0.6, this.opp.x)), y: TABLE.y + 0.3, z: -1.5 };
+    return { x: 0.1, y: TABLE.y + 0.3, z: -1.5 };
   }
 
   private placeBallAtHand(): void {
@@ -138,18 +149,29 @@ export class Match {
     if (this.phase === 'serve') {
       this.phaseTimer -= H / TIME_SCALE;
       this.placeBallAtHand();
-      if (this.server === 0 && !this.auto) {
-        if (input.serve) {
-          this.phase = 'toss';
-          this.ball.vy = 3.4;
-          this.emit({ t: 'toss' });
+      this.serveWait += H / TIME_SCALE;
+      if (this.cfg.remote && this.server === 1) {
+        if (this.remoteIn.serve || this.serveWait > 7) this.easyServeHit(1);
+        this.remoteIn.serve = false;
+      } else if (this.server === 0 && !this.auto) {
+        const swipe = Math.sqrt(this.fx * this.fx + this.fy * this.fy) * TIME_SCALE;
+        const swiped = !!this.cfg.easyServe && this.serveWait > 0.6 && swipe > 1.7;
+        if (this.cfg.remote && this.serveWait > 7) this.easyServeHit(0);
+        else if (input.serve || swiped) {
+          if (this.cfg.easyServe) this.easyServeHit(0);
+          else {
+            this.phase = 'toss';
+            this.ball.vy = 3.4;
+            this.emit({ t: 'toss' });
+          }
         }
       } else if (this.phaseTimer <= 0) this.scriptedServe();
       return;
     }
 
     if (this.phase === 'toss') this.player.active = true;
-    this.updateBots();
+    if (this.cfg.remote) this.updateRemote();
+    else this.updateBots();
 
     const ev: PhysEvent[] = [];
     step(this.ball, [this.player, this.opp], ev);
@@ -221,6 +243,30 @@ export class Match {
     }
   }
 
+  /** A networked human drives side 1 exactly like the local player drives side 0. */
+  private updateRemote(): void {
+    const p = this.opp;
+    const inp = this.remoteIn;
+    // guest coordinates are mirrored (they see the table from the other end)
+    const tx = Math.max(-PLAYER_PLANE.maxX, Math.min(PLAYER_PLANE.maxX, -inp.x));
+    const overTable = p.z > -1.42;
+    const ty = Math.max(overTable ? TABLE.y + 0.06 : PLAYER_PLANE.minY, Math.min(PLAYER_PLANE.maxY, inp.y));
+    const k = 1 - Math.exp(-H * 70);
+    const ox = p.x;
+    const oy = p.y;
+    p.x += (tx - p.x) * k;
+    p.y += (ty - p.y) * k;
+    const a = 1 - Math.exp(-H * 90);
+    this.rfx += ((p.x - ox) / H - this.rfx) * a;
+    this.rfy += ((p.y - oy) / H - this.rfy) * a;
+    const b = this.ball;
+    const can = this.canHit(1);
+    if (p.active || can) p.z = Math.min(-PLAYER_PLANE.minZ, Math.max(-PLAYER_PLANE.maxZ, b.z - 0.04));
+    else p.z += (-PLAYER_PLANE.idleZ - p.z) * 0.02;
+    applySwing(p, this.rfx * TIME_SCALE, this.rfy * TIME_SCALE, 1);
+    p.active = can;
+  }
+
   private botSwing(bot: Bot, side: 0 | 1): void {
     const b = this.ball;
     if (!bot.reaches(b)) return; // keep waiting; ball sails past and the point resolves
@@ -236,6 +282,23 @@ export class Match {
       b.wx = shot.wx; b.wy = shot.wy; b.wz = shot.wz;
     }
     this.registerHit(side, b.x, b.y, b.z);
+  }
+
+  private easyServeHit(side: 0 | 1 = 0): void {
+    const hand = this.handPos();
+    const px = side === 0 ? this.player.x : this.opp.x;
+    const bias = side === 0 ? this.fx * TIME_SCALE * 0.07 : 0;
+    const tx = Math.max(-0.45, Math.min(0.45, px * 0.4 + bias));
+    const s = solveServe(side, this.rand, hand, tx, 30, 4.4) ?? solveServe(side, this.rand, hand, 0, 0, 5.4);
+    const b = this.ball;
+    if (s) {
+      b.vx = s.vx; b.vy = s.vy; b.vz = s.vz; b.wx = s.wx; b.wy = s.wy; b.wz = s.wz;
+    } else {
+      b.vz = side === 0 ? -3.4 : 3.4;
+      b.vy = -0.8;
+    }
+    this.phase = 'rally';
+    this.registerHit(side, b.x, b.y, b.z, true);
   }
 
   private scriptedServe(): void {
@@ -280,6 +343,7 @@ export class Match {
     switch (e.t) {
       case 'paddle':
         if (e.side === 0 && !this.auto) assistReturn(b, this.cfg.assist);
+        else if (e.side === 1 && this.cfg.remote) assistReturn(b, this.cfg.remote.assist);
         this.registerHit(e.side, e.x, e.y, e.z);
         break;
       case 'net':

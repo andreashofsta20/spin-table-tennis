@@ -43,12 +43,13 @@
               <button class="btn big" data-action="goto" data-target="tournament" type="button">Tournament</button>
               <button class="btn big" data-action="goto" data-target="quick" type="button">Quick match</button>
             </div>
+            <button class="btn big" data-action="online" type="button"><span>Online 1v1</span><em class="tag">Ranked</em></button>
             <div class="row">
               <button class="btn" data-action="goto" data-target="leaderboard" type="button">Leaderboard</button>
               <button class="btn" data-action="goto" data-target="profile" type="button">Profile <span class="lvl-chip" id="menu-level">1</span></button>
             </div>
             <div class="row">
-              <button class="btn ghost" data-action="goto" data-target="howto" type="button">How to play</button>
+              <button class="btn ghost" data-action="tutorial" type="button">Tutorial</button>
               <button class="btn ghost" data-action="goto" data-target="settings" type="button">Settings</button>
             </div>
           </nav>
@@ -71,6 +72,21 @@
           <p class="sub">Beat all four opponents in a row. Lose and you restart the ladder.</p>
           <div class="cards" id="tour-cards"></div>
           <p class="note" id="tour-note"></p>
+        </div>
+      </section>
+
+      <section class="screen" id="screen-online" aria-labelledby="t-online">
+        <div class="panel wide">
+          <button class="back" data-action="online-back" type="button">← Back</button>
+          <h2 id="t-online">Online 1v1</h2>
+          <p class="sub" id="online-status">Play real opponents. Winning raises your rating.</p>
+          <div class="stats" id="online-me"></div>
+          <div class="row">
+            <button class="btn primary big" id="btn-find" data-action="online-find" type="button">Find opponent</button>
+            <button class="btn" id="btn-cancel" data-action="online-cancel" type="button" hidden>Cancel</button>
+          </div>
+          <h3 class="subhead">Top players</h3>
+          <ol class="lb" id="online-top"></ol>
         </div>
       </section>
 
@@ -153,6 +169,7 @@
           <label class="field range"><span class="field-label">SFX volume</span><input type="range" id="set-volume" min="0" max="100" step="5" /></label>
           <label class="toggle"><span>Music</span><input type="checkbox" id="set-music" /><i></i></label>
           <label class="field range"><span class="field-label">Music volume</span><input type="range" id="set-music-volume" min="0" max="100" step="5" /></label>
+          <label class="toggle"><span>Easy serve (swipe to serve)</span><input type="checkbox" id="set-easyserve" /><i></i></label>
           <label class="toggle"><span>Vibration (mobile)</span><input type="checkbox" id="set-haptics" /><i></i></label>
           <label class="toggle"><span>Reduce motion &amp; shake</span><input type="checkbox" id="set-motion" /><i></i></label>
           <div class="field">
@@ -163,6 +180,7 @@
             <span class="field-label">Graphics</span>
             <div class="seg" id="seg-quality" role="group" aria-label="Graphics quality"></div>
           </div>
+          <button class="btn ghost" data-action="goto" data-target="howto" type="button">How to play</button>
           <div class="row">
             <button class="btn" id="btn-fullscreen" type="button">Fullscreen</button>
             <button class="btn danger" id="btn-reset" type="button">Reset device data</button>
@@ -178,7 +196,7 @@
             <li><b>Move</b><span>Move the mouse (or drag a finger) – the paddle follows your cursor. Put it where the ball will be.</span></li>
             <li><b>Swing</b><span>Sweep <em>through</em> the ball. Faster swing = harder shot. Swing up for topspin, flatten out to drive, brush down for backspin.</span></li>
             <li><b>Aim</b><span>Move sideways while you hit to send the ball left or right. Sidespin makes it curve.</span></li>
-            <li><b>Serve</b><span>Click / tap / <kbd>Space</kbd> to toss, then hit the falling ball. It must bounce on your side first, then theirs.</span></li>
+            <li><b>Serve</b><span>Just swipe the paddle to serve (aim with the swipe direction). With easy serve off, click to toss and hit the falling ball yourself.</span></li>
             <li><b>Rules</b><span>First to 11, win by 2. Serve changes every 2 points. Let the ball bounce once on your side before returning it.</span></li>
             <li><b>Pause</b><span><kbd>Esc</kbd> or <kbd>P</kbd></span></li>
           </ul>

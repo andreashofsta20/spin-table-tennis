@@ -11,7 +11,7 @@ export const TABLE = {
 };
 export const BALL_R = 0.022;
 export const H = 1 / 480; // physics step (sim seconds)
-export const TIME_SCALE = 0.7; // sim seconds per real second – keeps the game readable
+export const TIME_SCALE = 0.62; // sim seconds per real second – keeps the game readable
 
 const MASS_INERTIA = (2 / 3) * BALL_R * BALL_R; // I/m for a hollow sphere
 const DRAG = 0.1117;
@@ -38,7 +38,7 @@ export interface Paddle {
 
 export const newPaddle = (side: 0 | 1): Paddle => ({
   side, x: 0, y: TABLE.y + 0.25, z: side === 0 ? 1.9 : -1.9, vx: 0, vy: 0, vz: 0,
-  nx: 0, ny: 0.2, nz: side === 0 ? -1 : 1, radius: 0.105, active: false,
+  nx: 0, ny: 0.2, nz: side === 0 ? -1 : 1, radius: 0.135, active: false,
 });
 
 export type PhysEvent =

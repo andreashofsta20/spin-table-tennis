@@ -28,6 +28,8 @@ jobs:
       - run: npm run typecheck
       - run: npm test
       - run: npm run build
+        env:
+          VITE_WS_URL: ${{ vars.VITE_WS_URL }}
       - uses: actions/upload-pages-artifact@v3
         with:
           path: dist

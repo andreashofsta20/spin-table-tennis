@@ -9,7 +9,8 @@ import { THEMES, applyMatch, levelInfo, loadProfile, matchScore, saveProfile, ti
 import { loadSettings, saveSettings, type QualitySetting } from './core/settings';
 import { World, type Quality } from './render/world';
 import { LEVELS } from './sim/bot';
-import { Match, type MatchEvent } from './sim/match';
+import { Match, type MatchEvent, type MatchView } from './sim/match';
+import { HTTP_URL, OnlineClient, RemoteView, makeSnapshot, onlineAvailable, playerId, type Matched, type RatingMsg } from './net/online';
 import { mulberry32, dailySeed, todayUTC } from './sim/rng';
 import { fmt, dayLabel, formatTime } from './ui/format';
 import { Screens, makeSeg } from './ui/screens';
@@ -20,7 +21,7 @@ const $ = <T extends HTMLElement>(id: string): T => {
   return el as T;
 };
 
-type Mode = 'quick' | 'tournament' | 'daily';
+type Mode = 'quick' | 'tournament' | 'daily' | 'tutorial' | 'online';
 type Phase = 'menu' | 'play' | 'paused' | 'over';
 
 const OPP_COLOR = ['#3dffa0', '#5fa8ff', '#b57bff', '#ff3d9a'];
@@ -42,7 +43,10 @@ class App {
   private world = new World(this.canvas);
   private input = new Input(this.world, this.stage);
 
-  private match!: Match;
+  private match!: MatchView;
+  private net: OnlineClient | null = null;
+  private guest: RemoteView | null = null;
+  private online: { role: 'host' | 'guest'; oppName: string; rating: number; evq: MatchEvent[]; lastSend: number; resultSent: boolean; rm?: RatingMsg; finished: boolean } | null = null;
   private phase: Phase = 'menu';
   private mode: Mode = 'quick';
   private level = 1;
@@ -57,6 +61,8 @@ class App {
   private first = true;
   private result: { sub: Submission; text: string; posted: boolean; won: boolean } | null = null;
   private lastScore = [-1, -1];
+  private tut: { step: number; moved: number; lastX: number } | null = null;
+  private coachTimer = 0;
 
   private hud = {
     root: $('hud'),
@@ -80,7 +86,7 @@ class App {
     addEventListener('resize', () => this.resize());
     addEventListener('orientationchange', () => setTimeout(() => this.resize(), 150));
     document.addEventListener('visibilitychange', () => {
-      if (document.hidden && this.phase === 'play') this.pause();
+      if (document.hidden && this.phase === 'play' && !this.online) this.pause();
     });
     addEventListener('keydown', (e) => this.onKey(e));
     this.refreshMenu();
@@ -150,11 +156,21 @@ class App {
     this.audio.unlock();
     this.audio.startMusic();
     this.mode = mode;
-    this.level = mode === 'daily' ? 2 : level;
+    this.level = mode === 'daily' ? 2 : mode === 'tutorial' ? 0 : level;
+    this.tut = mode === 'tutorial' ? { step: 0, moved: 0, lastX: this.input.x } : null;
+    clearTimeout(this.coachTimer);
     this.day = todayUTC();
     const rand = mode === 'daily' ? mulberry32(dailySeed(this.day)) : Math.random;
-    const first = mode === 'daily' ? 0 : ((Math.random() < 0.5 ? 0 : 1) as 0 | 1);
-    this.match = new Match({ pointsToWin: 11, level: LEVELS[this.level]!, assist: ASSIST[this.settings.assist]!, firstServer: first as 0 | 1, rand });
+    const first = mode === 'daily' || mode === 'tutorial' ? 0 : ((Math.random() < 0.5 ? 0 : 1) as 0 | 1);
+    const tut = mode === 'tutorial';
+    this.match = new Match({
+      pointsToWin: tut ? 5 : 11,
+      level: LEVELS[this.level]!,
+      assist: tut ? 0.95 : ASSIST[this.settings.assist]!,
+      firstServer: first as 0 | 1,
+      rand,
+      easyServe: tut || this.settings.easyServe,
+    });
     this.phase = 'play';
     this.result = null;
     this.input.enabled = true;
@@ -171,11 +187,54 @@ class App {
     this.world.drawScore(0, 0, this.profile.name || 'You', LEVELS[this.level]!.name);
     this.last = performance.now();
     this.updateHud();
-    this.say(mode === 'daily' ? `Daily · ${dayLabel(this.day)}` : LEVELS[this.level]!.name, '#fff');
+    this.say(mode === 'daily' ? `Daily · ${dayLabel(this.day)}` : mode === 'tutorial' ? 'Tutorial' : LEVELS[this.level]!.name, '#fff');
+    if (this.tut) this.coach('Move your mouse (or finger) – the paddle follows your cursor');
+  }
+
+  /** Start a mode, but send brand-new players through the tutorial first. */
+  private begin(mode: Mode, level: number): void {
+    if (!this.profile.tutorialDone && mode !== 'tutorial') this.startMatch('tutorial', 0);
+    else this.startMatch(mode, level);
+  }
+
+  private coach(text: string | null, ms = 0): void {
+    clearTimeout(this.coachTimer);
+    const h = this.hud.hint;
+    if (!text) {
+      h.hidden = true;
+      return;
+    }
+    h.textContent = text;
+    h.hidden = false;
+    if (ms) this.coachTimer = window.setTimeout(() => (h.hidden = true), ms);
+  }
+
+  private tutorialEvent(e: MatchEvent): void {
+    const t = this.tut;
+    if (!t) return;
+    if (e.t === 'hit' && e.side === 0 && t.step <= 1) {
+      t.step = 2;
+      this.coach('Nice serve! Let the ball bounce once on your side…');
+    } else if (e.t === 'bounce' && e.side === 0 && t.step === 2) {
+      t.step = 3;
+      this.coach('Now swing the paddle THROUGH the ball!');
+    } else if (e.t === 'hit' && e.side === 0 && t.step === 3) {
+      t.step = 4;
+      this.profile.tutorialDone = true;
+      saveProfile(this.profile);
+      this.coach('Great return! Faster swing = harder shot. Move sideways to aim, sweep up for topspin.', 5000);
+      window.setTimeout(() => this.tut && this.coach('First to 5 wins – you got this!', 3500), 5200);
+    } else if (e.t === 'serve' && e.server === 0 && t.step >= 4) this.coach(null);
   }
 
   private pause(): void {
     if (this.phase !== 'play') return;
+    if (this.online) {
+      $('screen-pause').dataset.online = '1';
+      this.screens.show('pause');
+      return;
+    }
+    $('screen-pause').dataset.online = '0';
     this.phase = 'paused';
     this.stage.classList.remove('playing');
     this.screens.show('pause');
@@ -183,6 +242,10 @@ class App {
   }
 
   private resume(): void {
+    if (this.online && this.phase === 'play') {
+      this.screens.show(null);
+      return;
+    }
     if (this.phase !== 'paused') return;
     this.phase = 'play';
     this.stage.classList.add('playing');
@@ -192,6 +255,7 @@ class App {
   }
 
   private toMenu(): void {
+    this.endOnline();
     this.startAttract();
     this.screens.show('menu');
     this.refreshMenu();
@@ -202,7 +266,8 @@ class App {
     const typing = e.target instanceof HTMLInputElement && e.target.type === 'text';
     if (e.code === 'Escape' || (e.code === 'KeyP' && !typing)) {
       const cur = this.screens.current;
-      if (this.phase === 'play') this.pause();
+      if (this.phase === 'play' && this.screens.current === 'pause') this.resume();
+      else if (this.phase === 'play') this.pause();
       else if (this.phase === 'paused') this.resume();
       else if (this.phase === 'menu' && cur && cur !== 'menu') this.screens.show('menu');
       else if (this.phase === 'over') this.toMenu();
@@ -219,7 +284,31 @@ class App {
 
     if (this.phase === 'play' || this.phase === 'menu') {
       if (this.phase === 'play') this.input.update(dt, m.player.z);
-      m.update(dt, { x: this.input.x, y: this.input.y, serve: this.phase === 'play' && this.input.consumeServe() });
+      if (this.tut && this.tut.step === 0) {
+        this.tut.moved += Math.abs(this.input.x - this.tut.lastX);
+        this.tut.lastX = this.input.x;
+        if (this.tut.moved > 0.7) {
+          this.tut.step = 1;
+          this.coach('Swipe the paddle to serve (or click / tap)');
+        }
+      }
+      const wantServe = this.phase === 'play' && this.input.consumeServe();
+      if (this.guest) {
+        if (wantServe) this.guest.serveFlag = true;
+        const out = this.guest.update(dt, this.input.x, this.input.y);
+        if (this.online && now - this.online.lastSend > 33 && this.guest.got) {
+          this.online.lastSend = now;
+          this.net?.relay({ k: 'i', x: +out.x.toFixed(3), y: +out.y.toFixed(3), sv: out.serve });
+        }
+      } else {
+        (m as Match).update(dt, { x: this.input.x, y: this.input.y, serve: wantServe });
+        if (this.online && this.net && now - this.online.lastSend > 33) {
+          this.online.lastSend = now;
+          const hm = m as Match;
+          this.net.relay(makeSnapshot(hm, this.online.evq));
+          this.online.evq = [];
+        }
+      }
       this.dispatch(m);
       if (this.phase === 'menu' && m.phase === 'over') this.startAttract();
       const target = Math.min(1, 0.2 + m.rally / 18);
@@ -237,17 +326,19 @@ class App {
     }
   }
 
-  private dispatch(m: Match): void {
+  private dispatch(m: MatchView): void {
     if (m.events.length === 0) return;
     const quiet = this.phase === 'menu';
+    if (this.online?.role === 'host') this.online.evq.push(...m.events);
     for (const e of m.events) {
       this.world.handle(e, m);
       if (!quiet) this.onEvent(e, m);
+      this.tutorialEvent(e);
     }
     m.events.length = 0;
   }
 
-  private spinLabel(m: Match): string {
+  private spinLabel(m: MatchView): string {
     const b = m.ball;
     const dir = b.vz < 0 ? 1 : -1; // topspin when w.x has the sign of -dir
     const top = -b.wx * dir;
@@ -258,7 +349,7 @@ class App {
     return 'FLAT';
   }
 
-  private onEvent(e: MatchEvent, m: Match): void {
+  private onEvent(e: MatchEvent, m: MatchView): void {
     const pan = (x: number) => Math.max(-1, Math.min(1, x / 1.2));
     switch (e.t) {
       case 'hit': {
@@ -270,7 +361,7 @@ class App {
           const kmh = Math.round(e.speed * 3.6);
           this.popShot(`${e.speed > 12.5 ? 'SMASH · ' : ''}${kmh} km/h · ${label}`);
         }
-        this.hud.hint.hidden = true;
+        if (!this.tut) this.hud.hint.hidden = true;
         break;
       }
       case 'bounce':
@@ -281,15 +372,15 @@ class App {
         break;
       case 'toss':
         this.audio.play('toss');
-        this.hud.hint.hidden = true;
+        if (!this.tut) this.hud.hint.hidden = true;
         break;
       case 'serve':
         this.audio.play('serve');
         this.hud.dot.style.background = e.server === 0 ? 'var(--cyan)' : 'var(--magenta)';
         this.hud.dot.style.boxShadow = `0 0 12px ${e.server === 0 ? 'var(--cyan)' : 'var(--magenta)'}`;
         this.hud.dot.style.marginLeft = e.server === 0 ? '-24px' : '24px';
-        if (e.server === 0 && m.totalPoints < 3) {
-          this.hud.hint.textContent = 'Click / tap to toss the ball, then hit it as it falls';
+        if (e.server === 0 && !this.tut && m.totalPoints < 3) {
+          this.hud.hint.textContent = this.settings.easyServe || this.online ? 'Swipe the paddle to serve (or click / tap)' : 'Click / tap to toss the ball, then hit it as it falls';
           this.hud.hint.hidden = false;
         } else if (e.server === 0) this.say('Your serve', '#9ff4ff');
         break;
@@ -302,7 +393,7 @@ class App {
         this.audio.play('cheer');
         this.vibrate(mine ? 30 : 60);
         this.say(mine ? 'Point!' : e.reason === 'Winner' ? 'Their point' : e.reason, mine ? '#9ff4ff' : '#ff9ac6');
-        this.hud.hint.hidden = true;
+        if (!this.tut) this.hud.hint.hidden = true;
         break;
       }
       case 'over':
@@ -333,6 +424,10 @@ class App {
     el.classList.add('pop');
   }
 
+  private oppLabel(): string {
+    return this.online ? this.online.oppName : LEVELS[this.level]!.name;
+  }
+
   private updateHud(): void {
     const m = this.match;
     const h = this.hud;
@@ -350,7 +445,7 @@ class App {
     }
     if (m.score[0] !== this.lastScore[0] || m.score[1] !== this.lastScore[1]) {
       this.lastScore = [m.score[0], m.score[1]];
-      this.world.drawScore(m.score[0], m.score[1], this.profile.name || 'You', LEVELS[this.level]!.name);
+      this.world.drawScore(m.score[0], m.score[1], this.profile.name || 'You', this.oppLabel());
     }
     h.rally.textContent = `RALLY ${m.rally}`;
   }
@@ -358,6 +453,17 @@ class App {
   // ───────── results ─────────
   private showOver(): void {
     if (this.phase !== 'play') return;
+    if (this.mode === 'online') {
+      this.showOnlineOver();
+      return;
+    }
+    this.setOverMode(false);
+    if (this.mode === 'tutorial') {
+      this.profile.tutorialDone = true;
+      saveProfile(this.profile);
+      this.toMenu();
+      return;
+    }
     const m = this.match;
     const won = m.winner === 0;
     const [pf, pa] = m.score;
@@ -480,6 +586,219 @@ class App {
     this.audio.play('point');
   }
 
+  // ───────── online ─────────
+  private setSearching(on: boolean, text?: string): void {
+    $('btn-find').hidden = on;
+    $('btn-cancel').hidden = !on;
+    if (text) $('online-status').textContent = text;
+  }
+
+  private openOnline(): void {
+    this.screens.show('online');
+    this.setSearching(false, onlineAvailable ? 'Play real opponents. Winning raises your rating.' : 'The online server is not configured for this build yet.');
+    $<HTMLButtonElement>('btn-find').disabled = !onlineAvailable;
+    const me = $('online-me');
+    me.textContent = '';
+    const w = document.createElement('div');
+    const dt = document.createElement('dt');
+    dt.textContent = 'Your rating';
+    const dd = document.createElement('dd');
+    dd.textContent = String(this.profile.rating ?? 1000);
+    w.append(dt, dd);
+    me.appendChild(w);
+    void this.loadTopRatings();
+  }
+
+  private async loadTopRatings(): Promise<void> {
+    const list = $('online-top');
+    list.textContent = '';
+    if (!onlineAvailable) return;
+    try {
+      const res = await fetch(`${HTTP_URL}/ratings`);
+      const rows = (await res.json()) as { name: string; rating: number; games: number; wins: number }[];
+      if (!rows.length) {
+        const li = document.createElement('li');
+        li.className = 'empty';
+        li.textContent = 'No ranked games yet. Be the first.';
+        list.appendChild(li);
+        return;
+      }
+      rows.forEach((r, i) => {
+        const li = document.createElement('li');
+        if (r.name === this.profile.name) li.className = 'me';
+        const rank = document.createElement('span');
+        rank.className = 'rank-n';
+        rank.textContent = String(i + 1);
+        const who = document.createElement('div');
+        who.className = 'who';
+        const name = document.createElement('b');
+        name.textContent = r.name;
+        const small = document.createElement('small');
+        small.textContent = `${r.wins}W – ${r.games - r.wins}L`;
+        who.append(name, small);
+        const pts = document.createElement('span');
+        pts.className = 'pts';
+        pts.textContent = String(r.rating);
+        li.append(rank, who, pts);
+        list.appendChild(li);
+      });
+    } catch {
+      /* server offline */
+    }
+  }
+
+  private async searchOnline(): Promise<void> {
+    this.audio.unlock();
+    this.audio.startMusic();
+    this.cancelSearch();
+    this.setSearching(true, 'Connecting…');
+    const net = new OnlineClient();
+    this.net = net;
+    net.h = {
+      queued: (r) => {
+        this.profile.rating = r;
+        this.setSearching(true, `Searching for an opponent… (rating ${r})`);
+      },
+      matched: (m) => this.startOnlineMatch(m),
+      relay: (d) => this.onRelay(d),
+      peerLeft: () => this.onPeerLeft(),
+      rating: (r) => this.onRating(r),
+      close: () => {
+        if (this.net === net && !this.online) this.setSearching(false, 'Disconnected from the server.');
+      },
+    };
+    try {
+      await net.connect();
+      const forcedName = import.meta.env.DEV ? new URLSearchParams(location.search).get('name') : null;
+      net.join(playerId(), forcedName || this.profile.name || 'Player');
+    } catch {
+      this.net = null;
+      this.setSearching(false, 'Could not reach the online server. Try again later.');
+    }
+  }
+
+  private cancelSearch(): void {
+    if (this.net && !this.online) {
+      this.net.leave();
+      this.net.close();
+      this.net = null;
+    }
+  }
+
+  private endOnline(): void {
+    this.net?.close();
+    this.net = null;
+    this.online = null;
+    this.guest = null;
+  }
+
+  private startOnlineMatch(m: Matched): void {
+    clearTimeout(this.overTimer);
+    this.mode = 'online';
+    this.level = 0;
+    this.tut = null;
+    this.profile.rating = m.rating;
+    this.online = { role: m.role, oppName: m.opp.name, rating: m.rating, evq: [], lastSend: 0, resultSent: false, finished: false };
+    if (m.role === 'host') {
+      this.guest = null;
+      this.match = new Match({ pointsToWin: 11, level: LEVELS[0]!, assist: ASSIST[this.settings.assist]!, firstServer: Math.random() < 0.5 ? 0 : 1, remote: { assist: 0.6 }, easyServe: true });
+    } else {
+      this.guest = new RemoteView();
+      this.match = this.guest;
+      this.net?.relay({ k: 'hello', assist: ASSIST[this.settings.assist]! });
+    }
+    this.phase = 'play';
+    this.result = null;
+    this.input.enabled = true;
+    this.input.clear();
+    this.stage.classList.add('playing');
+    this.screens.show(null);
+    this.audio.muffle(false);
+    this.hud.root.hidden = false;
+    this.hud.n0.textContent = this.profile.name || 'YOU';
+    this.hud.n1.textContent = m.opp.name;
+    this.lastScore = [-1, -1];
+    this.world.clearFx();
+    this.world.setOpponentColor('#ff3d9a');
+    this.world.drawScore(0, 0, this.profile.name || 'You', m.opp.name);
+    this.last = performance.now();
+    this.say(`vs ${m.opp.name}`, '#fff');
+    this.updateHud();
+  }
+
+  private onRelay(d: any): void {
+    if (!this.online) return;
+    if (this.online.role === 'host' && this.match instanceof Match) {
+      if (d.k === 'i') {
+        this.match.remoteIn.x = Number(d.x) || 0;
+        this.match.remoteIn.y = Number(d.y) || 0.95;
+        if (d.sv) this.match.remoteIn.serve = true;
+      } else if (d.k === 'hello' && this.match.cfg.remote) this.match.cfg.remote.assist = Math.max(0, Math.min(1, Number(d.assist) || 0.6));
+    } else if (this.guest && d?.t === 's') this.guest.apply(d);
+  }
+
+  private onPeerLeft(): void {
+    if (!this.online || this.online.finished) return;
+    if (this.phase === 'play') {
+      this.say('Opponent left', '#ffd166');
+      this.finishOnline(true, true);
+    }
+  }
+
+  private onRating(r: RatingMsg): void {
+    if (!this.online) return;
+    this.online.rm = r;
+    this.profile.rating = r.rating;
+    saveProfile(this.profile);
+    if (this.phase === 'over' && this.mode === 'online') this.paintRating();
+  }
+
+  private showOnlineOver(): void {
+    const m = this.match;
+    this.finishOnline(m.winner === 0, false);
+  }
+
+  private finishOnline(won: boolean, forfeit: boolean): void {
+    const o = this.online;
+    if (!o || o.finished) return;
+    o.finished = true;
+    if (!o.resultSent) {
+      o.resultSent = true;
+      this.net?.result(won ? 0 : 1, forfeit);
+    }
+    const m = this.match;
+    this.setOverMode(true);
+    $('over-kicker').textContent = `Online · Ranked vs ${o.oppName}`;
+    const t = $('over-title');
+    t.textContent = won ? 'Victory' : 'Defeat';
+    t.classList.toggle('lose', !won);
+    $('over-final').innerHTML = `<b>${m.score[0]}</b> – <b>${m.score[1]}</b>`;
+    $('over-score').textContent = String(o.rating);
+    $('over-best').textContent = 'Updating rating…';
+    $('over-rank').textContent = '';
+    $('btn-next').textContent = 'Find new match';
+    this.result = { sub: { name: '', score: 0, level: 0, won, pf: m.score[0], pa: m.score[1], rally: m.bestRally, mode: 'quick', day: this.day, seconds: 0 }, text: `SPIN 🏓 Online ${won ? 'win' : 'loss'} ${m.score[0]}–${m.score[1]} vs ${o.oppName}`, posted: true, won };
+    this.phase = 'over';
+    this.input.enabled = false;
+    this.stage.classList.remove('playing');
+    this.hud.root.hidden = true;
+    this.screens.show('over');
+    if (o.rm) this.paintRating();
+  }
+
+  private paintRating(): void {
+    const r = this.online?.rm;
+    if (!r) return;
+    $('over-score').textContent = String(r.rating);
+    $('over-best').textContent = r.disputed ? 'Result disputed – no rating change' : `${r.delta >= 0 ? '+' : ''}${r.delta} rating`;
+  }
+
+  private setOverMode(online: boolean): void {
+    $('over-stats').hidden = online;
+    $('save-form').hidden = online;
+    document.querySelector<HTMLElement>('.xp-gain')!.hidden = online;
+  }
+
   // ───────── menus ─────────
   private async refreshMenu(): Promise<void> {
     const day = todayUTC();
@@ -533,7 +852,7 @@ class App {
         st.textContent = i < stage ? '✓ Beaten' : i === stage ? 'Next' : '🔒';
         card.appendChild(st);
       }
-      card.addEventListener('click', () => this.startMatch(tour ? 'tournament' : 'quick', i));
+      card.addEventListener('click', () => this.begin(tour ? 'tournament' : 'quick', i));
       root.appendChild(card);
     });
   }
@@ -653,7 +972,24 @@ class App {
           break;
         }
         case 'play-daily':
-          this.startMatch('daily', 2);
+          this.begin('daily', 2);
+          break;
+        case 'tutorial':
+          this.startMatch('tutorial', 0);
+          break;
+        case 'online':
+          this.openOnline();
+          break;
+        case 'online-back':
+          this.cancelSearch();
+          this.screens.show('menu');
+          break;
+        case 'online-find':
+          void this.searchOnline();
+          break;
+        case 'online-cancel':
+          this.cancelSearch();
+          this.setSearching(false, 'Search cancelled.');
           break;
         case 'resume':
           this.resume();
@@ -662,7 +998,11 @@ class App {
           this.startMatch(this.mode, this.level);
           break;
         case 'next': {
-          if (this.mode === 'tournament') this.startMatch('tournament', Math.min(this.profile.tournamentStage, LEVELS.length - 1));
+          if (this.mode === 'online') {
+            this.endOnline();
+            this.openOnline();
+            void this.searchOnline();
+          } else if (this.mode === 'tournament') this.startMatch('tournament', Math.min(this.profile.tournamentStage, LEVELS.length - 1));
           else this.startMatch(this.mode, this.level);
           break;
         }
@@ -734,6 +1074,7 @@ class App {
     bindRange('set-volume', () => s.volume, (v) => (s.volume = this.audio.volume = v));
     bindCheck('set-music', () => s.music, (v) => (s.music = this.audio.musicOn = v));
     bindRange('set-music-volume', () => s.musicVolume, (v) => (s.musicVolume = this.audio.musicVolume = v));
+    bindCheck('set-easyserve', () => s.easyServe, (v) => (s.easyServe = v));
     bindCheck('set-haptics', () => s.haptics, (v) => (s.haptics = v));
     bindCheck('set-motion', () => s.reducedMotion, (v) => {
       s.reducedMotion = v;

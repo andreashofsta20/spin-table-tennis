@@ -2,14 +2,16 @@
   "name": "spin-3d",
   "private": true,
   "version": "1.0.0",
-  "description": "SPIN – 3D table tennis with physics, tournaments and online play",
+  "description": "SPIN \u2013 3D table tennis with physics, tournaments and online play",
   "type": "module",
   "scripts": {
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
     "typecheck": "tsc --noEmit",
-    "test": "vitest run"
+    "test": "vitest run",
+    "server": "tsx server/node.ts",
+    "server:deploy": "cd server && npx wrangler deploy"
   },
   "dependencies": {
     "@fontsource-variable/jetbrains-mono": "^5.3.0",
@@ -18,8 +20,11 @@
   },
   "devDependencies": {
     "@types/three": "^0.187.0",
+    "@types/ws": "^8.18.2",
+    "tsx": "^4.23.15",
     "typescript": "^7.0.2",
     "vite": "^8.4.0",
-    "vitest": "^5.1.2"
+    "vitest": "^5.1.2",
+    "ws": "^8.23.0"
   }
 }

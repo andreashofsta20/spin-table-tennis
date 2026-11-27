@@ -9,13 +9,14 @@ export interface Settings {
   reducedMotion: boolean;
   haptics: boolean;
   assist: 0 | 1 | 2 | 3;
+  easyServe: boolean;
 }
 
 const KEY = 'spin:settings:v1';
 
 export function defaultSettings(): Settings {
   const reduced = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
-  return { sound: true, volume: 0.8, music: true, musicVolume: 0.5, quality: 'auto', reducedMotion: reduced, haptics: true, assist: 2 };
+  return { sound: true, volume: 0.8, music: true, musicVolume: 0.5, quality: 'auto', reducedMotion: reduced, haptics: true, assist: 3, easyServe: true };
 }
 
 export function loadSettings(): Settings {
@@ -32,6 +33,7 @@ export function loadSettings(): Settings {
       quality: p.quality === 'high' || p.quality === 'low' || p.quality === 'auto' ? p.quality : d.quality,
       reducedMotion: bool(p.reducedMotion, d.reducedMotion),
       haptics: bool(p.haptics, d.haptics),
+      easyServe: bool(p.easyServe, d.easyServe),
       assist: p.assist === 0 || p.assist === 1 || p.assist === 2 || p.assist === 3 ? p.assist : d.assist,
     };
   } catch {

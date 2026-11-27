@@ -3,7 +3,7 @@ import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
-import type { Match, MatchEvent } from '../sim/match';
+import type { MatchEvent, MatchView } from '../sim/match';
 import { BALL_R, TABLE, TIME_SCALE, type Paddle } from '../sim/physics';
 import { Particles } from './particles';
 
@@ -451,7 +451,7 @@ export class World {
     else r.mesh.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), new THREE.Vector3(nx, ny, nz).normalize());
   }
 
-  handle(e: MatchEvent, m: Match): void {
+  handle(e: MatchEvent, m: MatchView): void {
     switch (e.t) {
       case 'hit': {
         const col = e.side === 0 ? this.c1 : this.c2;
@@ -486,7 +486,7 @@ export class World {
     }
   }
 
-  update(match: Match, dt: number, now: number): void {
+  update(match: MatchView, dt: number, now: number): void {
     const b = match.ball;
     const sdt = dt * TIME_SCALE;
     // ball

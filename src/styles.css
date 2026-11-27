@@ -1091,3 +1091,18 @@ input[type='range'] {
   background-clip: text;
   color: transparent;
 }
+
+.subhead {
+  margin: 20px 0 8px;
+  font-size: 0.8rem;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+#screen-pause[data-online='1'] [data-action='restart'] {
+  display: none;
+}
+
+[hidden] {
+  display: none !important;
+}

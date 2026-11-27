@@ -26,5 +26,6 @@ tests        Vitest: physics, swing model, match rules
 ## Roadmap
 1. ✅ Core game, bots, tournament, daily, local leaderboard, audio, PWA
 2. Global leaderboard (Supabase table + edge function, see `supabase/`)
-3. Online 1v1 ranked (WebSocket relay on Cloudflare Durable Objects, Elo matchmaking)
+3. ✅ Online 1v1 ranked: host-simulated match + WebSocket relay (`server/`), Elo, mirrored guest view
+3b. Server-side validation / spectate / rematch, rating-based matchmaking
 4. Replays / slow-motion highlights, more arenas and paddles
