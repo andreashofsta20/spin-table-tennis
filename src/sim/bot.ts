@@ -1,108 +1,213 @@
-import { ARENA } from './constants';
-import type { InputFrame, Sim } from './sim';
+import { BALL_R, H, TABLE, copyBall, newBall, predict, step, type Ball, type PhysEvent } from './physics';
+import { clampTarget, solveShot } from './shot';
 
-/** Deterministic auto-pilot. Used for the menu attract-mode and for balance tests. */
-export function botInput(sim: Sim): InputFrame {
-  const p = sim.player;
-  let ax = 0;
-  let ay = 0;
-  let nearest = 1e9;
-  for (const e of sim.enemies) {
-    if (e.dead || e.spawn > 0) continue;
-    const dx = p.x - e.x;
-    const dy = p.y - e.y;
-    const d2 = dx * dx + dy * dy;
-    if (d2 < nearest) nearest = d2;
-    const range = 230 + e.r;
-    if (d2 < range * range) {
-      const d = Math.sqrt(d2) || 1;
-      const w = (range - d) / range;
-      ax += (dx / d) * w * w * 3;
-      ay += (dy / d) * w * w * 3;
-    }
-    if (e.kind === 2 && e.state === 2) {
-      // dasher charging: strafe perpendicular to its heading
-      ax += -e.fy * 1.2;
-      ay += e.fx * 1.2;
-    }
-  }
-  for (const b of sim.ebullets) {
-    const dx = p.x - b.x;
-    const dy = p.y - b.y;
-    const d2 = dx * dx + dy * dy;
-    if (d2 < 170 * 170) {
-      const d = Math.sqrt(d2) || 1;
-      const w = (170 - d) / 170;
-      // dodge sideways relative to the bullet's motion
-      const sx = -b.vy;
-      const sy = b.vx;
-      const side = sx * dx + sy * dy >= 0 ? 1 : -1;
-      const l = Math.sqrt(sx * sx + sy * sy) || 1;
-      ax += (sx / l) * side * w * 3 + (dx / d) * w;
-      ay += (sy / l) * side * w * 3 + (dy / d) * w;
-    }
-  }
-  // walls
-  const wm = 160;
-  if (p.x < wm) ax += (wm - p.x) / wm;
-  if (p.x > ARENA - wm) ax -= (p.x - (ARENA - wm)) / wm;
-  if (p.y < wm) ay += (wm - p.y) / wm;
-  if (p.y > ARENA - wm) ay -= (p.y - (ARENA - wm)) / wm;
-  // gems
-  let gd = 340 * 340;
-  let gx = 0;
-  let gy = 0;
-  for (const g of sim.gems) {
-    const dx = g.x - p.x;
-    const dy = g.y - p.y;
-    const d2 = dx * dx + dy * dy;
-    if (d2 < gd) {
-      gd = d2;
-      gx = dx;
-      gy = dy;
-    }
-  }
-  const threat = Math.sqrt(ax * ax + ay * ay);
-  if (gd < 340 * 340 && threat < 1.2) {
-    const d = Math.sqrt(gd) || 1;
-    ax += (gx / d) * 0.8;
-    ay += (gy / d) * 0.8;
-  }
-  // drift toward centre when idle so we don't get cornered
-  if (threat < 0.2) {
-    ax += (ARENA / 2 - p.x) / ARENA;
-    ay += (ARENA / 2 - p.y) / ARENA;
-  }
-  const l = Math.sqrt(ax * ax + ay * ay);
-  let mx = 0;
-  let my = 0;
-  if (l > 0.02) {
-    mx = Math.round((ax / (l > 1 ? l : 1)) * 127);
-    my = Math.round((ay / (l > 1 ? l : 1)) * 127);
-  }
-  const dash = (nearest < 40 * 40 && p.dashCd === 0 && p.iframes === 0 ? 1 : 0) | 0;
-  return { mx: mx | 0, my: my | 0, flags: dash };
+export interface BotLevel {
+  name: string;
+  maxSpeed: number; // m/s paddle travel
+  reach: number; // m – how far from the ball the paddle can still connect
+  reaction: number; // s before it starts moving after a bounce
+  noise: number; // m std-dev of interception/aim error
+  power: [number, number]; // outgoing speed range m/s
+  spin: number; // rad/s typical spin
+  miss: number; // probability of a mistimed swing
+  tactics: number; // 0..1 chance to aim away from the opponent
 }
 
-export function botChoose(sim: Sim): number {
-  // simple priority: damage/fire/multishot first, then survivability
-  const prio = ['twin', 'rapid', 'heavy', 'orbit', 'nova', 'arc', 'pierce', 'shield', 'swift', 'dash', 'magnet', 'vamp', 'bounce', 'glass'];
-  let best = 0;
-  let bestScore = 1e9;
-  sim.offers.forEach((o, i) => {
-    const id = o;
-    const name = id < 0 ? 'x' : sim_up_id(id);
-    const s = prio.indexOf(name);
-    const sc = s < 0 ? 99 : s;
-    if (sc < bestScore) {
-      bestScore = sc;
-      best = i;
-    }
-  });
-  return best;
+export const LEVELS: BotLevel[] = [
+  { name: 'Rookie', maxSpeed: 2.4, reach: 0.115, reaction: 0.3, noise: 0.16, power: [5.2, 7], spin: 70, miss: 0.16, tactics: 0.1 },
+  { name: 'Club', maxSpeed: 3.4, reach: 0.125, reaction: 0.2, noise: 0.1, power: [5.8, 8.6], spin: 140, miss: 0.08, tactics: 0.4 },
+  { name: 'Pro', maxSpeed: 4.6, reach: 0.135, reaction: 0.12, noise: 0.06, power: [6.8, 10.5], spin: 230, miss: 0.035, tactics: 0.75 },
+  { name: 'Elite', maxSpeed: 5.8, reach: 0.145, reaction: 0.06, noise: 0.03, power: [7.8, 12], spin: 320, miss: 0.012, tactics: 0.95 },
+];
+
+export interface Rand {
+  (): number;
 }
 
-import { UPGRADES } from './upgrades';
-function sim_up_id(i: number): string {
-  return UPGRADES[i]!.id;
+const gauss = (r: Rand) => Math.sqrt(-2 * Math.log(r() + 1e-9)) * Math.cos(6.2832 * r());
+
+/** Where (x, y, time) will the ball be when it reaches the plane z = zPlane? */
+export function predictAtPlane(start: Ball, zPlane: number, maxT = 2): { x: number; y: number; t: number } | null {
+  const b = copyBall(start);
+  const ev: PhysEvent[] = [];
+  let t = 0;
+  const dir = Math.sign(zPlane - b.z) || 1;
+  while (t < maxT) {
+    step(b, [], ev);
+    t += H;
+    ev.length = 0;
+    if ((zPlane - b.z) * dir <= 0) return { x: b.x, y: b.y, t };
+    if (b.y < BALL_R * 1.2) return null;
+  }
+  return null;
+}
+
+export interface BotShot {
+  vx: number; vy: number; vz: number;
+  wx: number; wy: number; wz: number;
+}
+
+export class Bot {
+  px = 0;
+  py = TABLE.y + 0.25;
+  private tx = 0;
+  private ty = TABLE.y + 0.25;
+  private timer = 0;
+  private offX = 0;
+  private offY = 0;
+  private wasIncoming = false;
+  private willMiss = false;
+  vx = 0;
+  vy = 0;
+
+  constructor(
+    readonly level: BotLevel,
+    readonly side: 0 | 1,
+    private readonly rand: Rand = Math.random,
+  ) {
+    this.px = 0;
+  }
+
+  private planeAbs = 1.82;
+
+  get plane(): number {
+    return this.side === 1 ? -this.planeAbs : this.planeAbs;
+  }
+
+  /** After the ball bounces on our half, choose where along the table we strike it. */
+  setBounce(z: number): void {
+    this.planeAbs = Math.max(1.0, Math.min(1.9, Math.abs(z) + 0.28));
+  }
+
+  resetPlane(): void {
+    this.planeAbs = 1.82;
+  }
+
+  reset(): void {
+    this.wasIncoming = false;
+    this.timer = 0;
+    this.planeAbs = 1.82;
+  }
+
+  /** Move toward the predicted interception. `canHit`: ball has legally bounced on our side and is coming to us. */
+  update(dt: number, ball: Ball, canHit: boolean, rally = 0): void {
+    const L = this.level;
+    if (canHit) {
+      if (!this.wasIncoming) {
+        this.wasIncoming = true;
+        this.timer = L.reaction;
+        const sp = Math.sqrt(ball.vx * ball.vx + ball.vy * ball.vy + ball.vz * ball.vz);
+        const spin = Math.sqrt(ball.wx * ball.wx + ball.wy * ball.wy + ball.wz * ball.wz);
+        const pressure = Math.max(0, Math.min(1.5, (sp - 6) / 8)) + spin / 700;
+        const fatigue = 1 + rally * 0.015;
+        this.offX = gauss(this.rand) * L.noise * (1 + pressure * 1.4) * fatigue;
+        this.offY = gauss(this.rand) * L.noise * 0.6 * (1 + pressure) * fatigue;
+        this.willMiss = this.rand() < L.miss * (1 + pressure * 2.5) + Math.max(0, rally - 14) * 0.012;
+      }
+      this.timer -= dt;
+      if (this.timer <= 0) {
+        const p = predictAtPlane(ball, this.plane);
+        if (p) {
+          this.tx = p.x + this.offX;
+          this.ty = Math.max(this.planeAbs < 1.42 ? TABLE.y + 0.06 : TABLE.y - 0.3, Math.min(TABLE.y + 0.85, p.y + this.offY));
+          if (this.willMiss) this.tx += (this.tx > this.px ? 1 : -1) * 0.35;
+        }
+      }
+    } else {
+      this.wasIncoming = false;
+      this.tx = this.px + (0 - this.px) * 0.02; // drift to centre
+      this.ty = TABLE.y + 0.22;
+    }
+    const dx = this.tx - this.px;
+    const dy = this.ty - this.py;
+    const d = Math.sqrt(dx * dx + dy * dy);
+    const maxStep = L.maxSpeed * dt;
+    if (d > 1e-5) {
+      const k = Math.min(1, maxStep / d);
+      this.vx = (dx * k) / dt;
+      this.vy = (dy * k) / dt;
+      this.px += dx * k;
+      this.py += dy * k;
+    } else this.vx = this.vy = 0;
+  }
+
+  reaches(ball: Ball): boolean {
+    const dx = ball.x - this.px;
+    const dy = ball.y - this.py;
+    return dx * dx + dy * dy <= (this.level.reach + BALL_R) ** 2;
+  }
+
+  /** Choose and solve a return shot from the current ball position. */
+  chooseShot(ball: Ball, opponentX: number): BotShot | null {
+    const L = this.level;
+    const r = this.rand;
+    const own = this.side;
+    const target = 1 - own;
+    const speed = L.power[0] + (L.power[1] - L.power[0]) * r();
+    // aim: away from the opponent with probability `tactics`, otherwise anywhere
+    let tx: number;
+    if (r() < L.tactics) tx = (opponentX >= 0 ? -1 : 1) * (0.25 + r() * 0.4);
+    else tx = (r() * 2 - 1) * 0.5;
+    const depth = 0.35 + r() * 0.75 + (speed - L.power[0]) * 0.03;
+    tx += gauss(r) * L.noise * 0.8;
+    const t = clampTarget(tx, (target === 0 ? 1 : -1) * depth, target as 0 | 1);
+    const kind = r();
+    const spin = L.spin * (0.5 + r() * 0.7);
+    // for balls travelling toward -z topspin is wx<0; toward +z topspin is wx>0
+    const dirSign = target === 1 ? -1 : 1;
+    let wx = 0;
+    if (kind < 0.5) wx = spin * dirSign; // topspin
+    else if (kind < 0.75) wx = -spin * dirSign * 0.7; // backspin
+    const wy = r() < 0.3 ? (r() * 2 - 1) * spin * 0.6 : 0;
+    for (const sp of [speed, speed * 0.85, speed * 1.2, speed * 0.7]) {
+      for (const sw of [[wx, wy], [wx * 0.5, 0], [0, 0]] as const) {
+        const b = solveShot({ from: { x: ball.x, y: ball.y, z: ball.z }, spin: { wx: sw[0], wy: sw[1], wz: 0 }, speed: sp, target: t, targetSide: target as 0 | 1 });
+        if (b) return { vx: b.vx, vy: b.vy, vz: b.vz, wx: b.wx, wy: b.wy, wz: b.wz };
+      }
+    }
+    return null;
+  }
+}
+
+/** Serve for a bot: first bounce on its own half, second on the opponent's. */
+export function solveServe(side: 0 | 1, rand: Rand, hand: { x: number; y: number; z: number }, targetX: number, spin: number, maxSpeed = 5.2): BotShot | null {
+  const dir = side === 1 ? 1 : -1; // direction of travel (toward the opponent)
+  const cands: BotShot[] = [];
+  for (let el = -0.9; el <= 0.05; el += 0.04) {
+    for (const speed of [3.6, 4.4, 5.2, 5.8, 6.4].filter((v) => v <= maxSpeed + 0.01)) {
+      const az = Math.atan2(targetX - hand.x, 2.2);
+      const b = newBall();
+      b.x = hand.x; b.y = hand.y; b.z = hand.z;
+      const ch = Math.cos(el);
+      b.vx = Math.sin(az) * ch * speed;
+      b.vz = Math.cos(az) * ch * speed * dir;
+      b.vy = Math.sin(el) * speed;
+      b.wx = spin * dir * (rand() < 0.5 ? 1 : -0.5);
+      const first = predict(b, 1);
+      if (first.kind !== 'table' || first.side !== side) continue;
+      // run on to the second bounce
+      const c = copyBall(b);
+      const ev: PhysEvent[] = [];
+      let bounces = 0;
+      let netClear = 9;
+      let ok = false;
+      for (let t = 0; t < 2.2; t += H) {
+        const pz = c.z;
+        step(c, [], ev);
+        if ((pz > 0) !== (c.z > 0) && Math.abs(c.x) < TABLE.netHw) netClear = Math.min(netClear, c.y - BALL_R - TABLE.netTop);
+        for (const e of ev) {
+          if (e.t === 'table') {
+            bounces++;
+            if (bounces === 2) ok = e.side !== side && netClear > 0.025 && Math.abs(e.x) < TABLE.hw - 0.05 && Math.abs(e.z) < TABLE.hl - 0.1;
+          }
+          if (e.t === 'net' || e.t === 'floor') bounces = 99;
+        }
+        ev.length = 0;
+        if (bounces >= 2) break;
+      }
+      if (ok) cands.push({ vx: b.vx, vy: b.vy, vz: b.vz, wx: b.wx, wy: b.wy, wz: b.wz });
+    }
+  }
+  if (!cands.length) return null;
+  return cands[Math.floor(rand() * cands.length)]!;
 }

@@ -1,8 +1,8 @@
 {
-  "name": "surge",
+  "name": "spin-3d",
   "private": true,
   "version": "1.0.0",
-  "description": "SURGE – competitive arena survivor with a daily leaderboard",
+  "description": "SPIN – 3D table tennis with physics, tournaments and online play",
   "type": "module",
   "scripts": {
     "dev": "vite",
@@ -13,9 +13,11 @@
   },
   "dependencies": {
     "@fontsource-variable/jetbrains-mono": "^5.3.0",
-    "@fontsource-variable/space-grotesk": "^5.3.0"
+    "@fontsource-variable/space-grotesk": "^5.3.0",
+    "three": "^0.187.0"
   },
   "devDependencies": {
+    "@types/three": "^0.187.0",
     "typescript": "^7.0.2",
     "vite": "^8.4.0",
     "vitest": "^5.1.2"
