@@ -14,10 +14,10 @@ export interface BotLevel {
 }
 
 export const LEVELS: BotLevel[] = [
-  { name: 'Rookie', maxSpeed: 2.4, reach: 0.115, reaction: 0.3, noise: 0.16, power: [5.2, 7], spin: 70, miss: 0.16, tactics: 0.1 },
-  { name: 'Club', maxSpeed: 3.4, reach: 0.125, reaction: 0.2, noise: 0.1, power: [5.8, 8.6], spin: 140, miss: 0.08, tactics: 0.4 },
-  { name: 'Pro', maxSpeed: 4.6, reach: 0.135, reaction: 0.12, noise: 0.06, power: [6.8, 10.5], spin: 230, miss: 0.035, tactics: 0.75 },
-  { name: 'Elite', maxSpeed: 5.8, reach: 0.145, reaction: 0.06, noise: 0.03, power: [7.8, 12], spin: 320, miss: 0.012, tactics: 0.95 },
+  { name: 'Rookie', maxSpeed: 3.4, reach: 0.145, reaction: 0.16, noise: 0.1, power: [5.2, 7], spin: 70, miss: 0.06, tactics: 0.1 },
+  { name: 'Club', maxSpeed: 4.2, reach: 0.15, reaction: 0.12, noise: 0.065, power: [5.8, 8.6], spin: 140, miss: 0.035, tactics: 0.4 },
+  { name: 'Pro', maxSpeed: 5, reach: 0.155, reaction: 0.09, noise: 0.045, power: [6.8, 10.5], spin: 230, miss: 0.02, tactics: 0.75 },
+  { name: 'Elite', maxSpeed: 6, reach: 0.16, reaction: 0.05, noise: 0.028, power: [7.8, 12], spin: 320, miss: 0.01, tactics: 0.95 },
 ];
 
 export interface Rand {
@@ -99,10 +99,12 @@ export class Bot {
         const sp = Math.sqrt(ball.vx * ball.vx + ball.vy * ball.vy + ball.vz * ball.vz);
         const spin = Math.sqrt(ball.wx * ball.wx + ball.wy * ball.wy + ball.wz * ball.wz);
         const pressure = Math.max(0, Math.min(1.5, (sp - 6) / 8)) + spin / 700;
-        const fatigue = 1 + rally * 0.015;
+        // returning a serve should be reliable at every level
+        const serveEase = rally === 0 ? 0.55 : 1;
+        const fatigue = (1 + rally * 0.015) * serveEase;
         this.offX = gauss(this.rand) * L.noise * (1 + pressure * 1.4) * fatigue;
         this.offY = gauss(this.rand) * L.noise * 0.6 * (1 + pressure) * fatigue;
-        this.willMiss = this.rand() < L.miss * (1 + pressure * 2.5) + Math.max(0, rally - 14) * 0.012;
+        this.willMiss = this.rand() < L.miss * (1 + pressure * 2.5) * (rally === 0 ? 0.3 : 1) + Math.max(0, rally - 14) * 0.012;
       }
       this.timer -= dt;
       if (this.timer <= 0) {
